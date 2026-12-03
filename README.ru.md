@@ -55,27 +55,30 @@ flowchart LR
 
 ## Быстрый старт
 
-### Вариант А: Готовый `SILT.exe` для Windows (Node.js не нужен)
-1. Скачайте **`SILT.exe`** со страницы [Releases](https://github.com).
-2. Положите `SILT.exe` в любую папку и запустите: рабочая папка `roof/` и служебная `.silt/` создадутся прямо рядом с файлом.
+## Быстрый старт
+
+### Вариант А: Установщик для Windows (Node.js не нужен)
+1. Скачайте **`SILT-Setup.exe`** со страницы [Releases](https://github.com/re5erv/silt/releases).
+2. Запустите установщик: он создаст рабочую папку `roof/` и при желании добавит ярлыки на Рабочий стол для SILT и папки `roof/`.
 3. Выберите **DeepSeek**, **Qwen** или **Kimi** слева и войдите в аккаунт.
 4. Нажмите **Paste JSON context**, допишите задачу после `Task: ` и нажмите Enter.
 
 ### Вариант Б: Запуск из исходников
 
 ```bash
-git clone https://github.com && cd silt
+git clone https://github.com/re5erv/silt.git && cd silt
 npm install          # устанавливает Electron
 npm start
 ```
 
-Сборка портативного `.exe` из исходников:
+Сборка установщика для Windows из исходников:
 
 ```bash
-npm run build        # создаёт dist/SILT.exe
+npm run build        # создаёт dist/SILT-Setup.exe
 ```
 
 Если страница не грузится или что-то пошло не так, загляните в `.silt/logs/silt.log`.
+
 
 ## Поддерживаемые ИИ
 

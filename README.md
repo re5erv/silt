@@ -55,27 +55,28 @@ flowchart LR
 
 ## Quick start
 
-### Option A: Standalone Windows app (no Node.js required)
-1. Download **`SILT.exe`** from the [Releases](https://github.com) page.
-2. Put `SILT.exe` into any folder and run it: `roof/` and `.silt/` will be created right next to the executable.
+### Option A: Standalone Windows Installer (no Node.js required)
+1. Download **`SILT-Setup.exe`** from the [Releases](https://github.com/re5erv/silt/releases) page.
+2. Run the installer: it sets up the `roof/` workspace folder and optionally creates desktop shortcuts for SILT and `roof/`.
 3. Pick **DeepSeek**, **Qwen**, or **Kimi** in the sidebar and log in.
 4. Click **Paste JSON context**, type your task after `Task: `, and press Enter.
 
 ### Option B: Run from source
 
 ```bash
-git clone https://github.com && cd silt
+git clone https://github.com/re5erv/silt.git && cd silt
 npm install          # installs Electron
 npm start
 ```
 
-To build the portable `.exe` yourself:
+To build the Windows installer yourself:
 
 ```bash
-npm run build        # outputs dist/SILT.exe
+npm run build        # outputs dist/SILT-Setup.exe
 ```
 
 If a page fails to load or nothing happens, check `.silt/logs/silt.log`.
+
 
 ## Supported AIs
 

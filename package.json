@@ -1,7 +1,7 @@
 {
   "name": "silt",
-  "version": "0.2.1",
-  "description": "SILT (Self-Building Programm): a free open-source safety harness that lets a browser AI build software in a sandboxed folder, with snapshots and rollback.",
+  "version": "1.0.0",
+  "description": "SILT (Self-Building Program): a free open-source safety harness that lets a browser AI build software in a sandboxed folder, with snapshots and rollback.",
   "author": "Reserv",
   "main": "core/electron/main.js",
   "license": "MIT",
@@ -9,8 +9,7 @@
   "scripts": {
     "start": "electron .",
     "test": "node tests/run.js",
-    "icon": "electron build/make-icon.js",
-    "build": "npm run icon && electron-builder --win portable"
+    "build": "electron-builder --win nsis"
   },
   "engines": {
     "node": ">=18"
@@ -30,10 +29,26 @@
       "core/**/*",
       "package.json"
     ],
+    "extraResources": [
+      {
+        "from": "build/roof.ico",
+        "to": "roof.ico"
+      }
+    ],
     "win": {
-      "target": "portable",
+      "target": "nsis",
       "icon": "build/icon.png",
-      "artifactName": "SILT.exe"
+      "artifactName": "SILT-Setup.exe"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": true,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": false,
+      "shortcutName": "SILT",
+      "installerSidebar": "build/installerSidebar.bmp",
+      "installerHeader": "build/installerHeader.bmp",
+      "include": "build/installer.nsh"
     }
   }
 }
