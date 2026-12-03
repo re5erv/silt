@@ -10,12 +10,9 @@
 </p>
 
 <p align="center">
-  <a href="README.md">English</a> ·
-  <img alt="license" src="https://shields.io">
-  <img alt="platform" src="https://shields.io">
-  <img alt="electron" src="https://shields.io">
-  <img alt="version" src="https://shields.io">
+  <a href="README.ru.md">Русский</a> · <b>MIT License</b> · <b>Windows</b> · <b>Electron</b> · <b>v1.0.0</b>
 </p>
+
 
 ---
 
