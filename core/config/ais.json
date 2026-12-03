@@ -1,0 +1,28 @@
+[
+  {
+    "id": "deepseek",
+    "name": "DeepSeek",
+    "url": "https://deepseek.com",
+    "hosts": [
+      "deepseek.com"
+    ]
+  },
+  {
+    "id": "qwen",
+    "name": "Qwen",
+    "url": "https://qwen.ai",
+    "hosts": [
+      "qwen.ai"
+    ]
+  },
+  {
+    "id": "kimi",
+    "name": "Kimi",
+    "url": "https://kimi.ai",
+    "hosts": [
+      "kimi.ai",
+      "kimi.com",
+      "moonshot.cn"
+    ]
+  }
+]

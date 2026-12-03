@@ -1,0 +1,27 @@
+{
+  "paths": { "roof": "roof", "runtime": ".silt" },
+  "mcp": { "requestTimeoutMs": 60000 },
+  "limits": {
+    "maxReadBytes": 200000,
+    "maxWriteBytes": 1000000,
+    "maxFileBytes": 5000000,
+    "maxListEntries": 500,
+    "maxOutputBytes": 100000
+  },
+  "commands": {
+    "enabled": true,
+    "defaultTimeoutMs": 30000,
+    "maxTimeoutMs": 300000,
+    "autoAllow": ["node --check", "npm test"]
+  },
+  "snapshots": {
+    "exclude": ["node_modules", ".git"],
+    "keep": 30,
+    "maxBytes": 500000000,
+    "autoBeforeChange": true,
+    "autoWindowMs": 60000
+  },
+  "pacing": { "minIntervalMs": 4000, "jitterMs": 7000, "maxPerHour": 90 },
+  "pipeline": { "maxResultChars": 6000, "ledgerSize": 500 },
+  "logging": { "level": "info" }
+}

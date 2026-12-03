@@ -1,0 +1,88 @@
+:root { color-scheme: light dark; }
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  background: Canvas;
+  font: 14px system-ui, sans-serif;
+  color: CanvasText;
+  user-select: none;
+  box-sizing: border-box;
+}
+.backdrop {
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  border: 1px solid color-mix(in srgb, CanvasText 45%, transparent);
+  border-radius: 6px;
+  background: Canvas;
+}
+.card {
+  height: 100%;
+  box-sizing: border-box;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+.top-bar {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: CanvasText;
+  opacity: 1;
+}
+.divider {
+  height: 1px;
+  margin: 8px 0;
+  background: color-mix(in srgb, CanvasText 25%, transparent);
+}
+h2 {
+  margin: 0 0 4px;
+  font-size: 15px;
+  font-weight: 600;
+  color: CanvasText;
+}
+.hint {
+  margin: 0 0 8px;
+  font-size: 12px;
+  opacity: 0.65;
+}
+pre {
+  margin: 0;
+  padding: 10px;
+  flex: 1;
+  min-height: 24px;
+  max-height: 110px;
+  overflow: auto;
+  border-radius: 6px;
+  font: 12.5px/1.45 ui-monospace, Consolas, monospace;
+  color: CanvasText;
+  background: color-mix(in srgb, CanvasText 6%, transparent);
+  border: 1px solid color-mix(in srgb, CanvasText 25%, transparent);
+  white-space: pre-wrap;
+  word-break: break-all;
+  user-select: text;
+}
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+button {
+  padding: 7px 14px;
+  border-radius: 6px;
+  font: 13px system-ui, sans-serif;
+  cursor: pointer;
+  border: 1px solid color-mix(in srgb, CanvasText 25%, transparent);
+  background: transparent;
+  color: CanvasText;
+}
+button:hover {
+  background: color-mix(in srgb, CanvasText 8%, transparent);
+}
+.btn-allow {
+  border-color: color-mix(in srgb, CanvasText 55%, transparent);
+  font-weight: 600;
+}

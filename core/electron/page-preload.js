@@ -1,0 +1,201 @@
+'use strict';
+/**
+ * @module electron/page-preload
+ * Preload of every AI chat view. It reads the AI's replies from the page and pastes results into the chat,
+ * driven by the adapter (selectors) the main process hands over.
+ */
+
+const BLOCK = new Set(['P', 'DIV', 'LI', 'UL', 'OL', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'BLOCKQUOTE', 'TABLE', 'TR', 'HR', 'SECTION']);
+const SKIP = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT']);
+
+/**
+ * Reads the visible text of an element and keeps the line breaks of blocks, <br> and code blocks.
+ * @param {Node} root
+ * @param {string|null} exclude CSS selector of parts that are not read.
+ * @returns {string}
+ */
+function textOf(root, exclude) {
+  let out = '';
+  const newline = () => { if (out && !out.endsWith('\n')) out += '\n'; };
+  const walk = (node) => {
+    if (node.nodeType === 3) { out += node.nodeValue; return; }
+    if (node.nodeType !== 1) return;
+    const tag = node.tagName.toUpperCase();
+    if (SKIP.has(tag) || (exclude && node.matches(exclude))) return;
+    if (tag === 'BR') { out += '\n'; return; }
+    if (tag === 'PRE') { newline(); out += node.textContent; newline(); return; }
+    const block = BLOCK.has(tag);
+    if (block) newline();
+    for (const child of node.childNodes) walk(child);
+    if (block) newline();
+  };
+  walk(root);
+  return out.trim();
+}
+
+/**
+ * Decides when a reply is finished and new. A reply is reported once, after the AI stopped writing and the text
+ * stayed unchanged for settleMs. History scrolling without active generation is ignored.
+ * @param {{settleMs: number}} options
+ * @returns {{step: (snap: {path: string, count: number, text: string, generating: boolean, scrolling?: boolean}, now: number) => ({path: string, index: number, count: number, text: string}|null)}}
+ */
+function createReader({ settleMs }) {
+  let path = null, baseline = null, lastText = '', changedAt = 0, sawWriting = false, reported = false;
+
+  return {
+    step(snap, now) {
+      if (snap.path !== path) {
+        path = snap.path;
+        lastText = snap.text;
+        changedAt = now;
+        sawWriting = snap.generating;
+        reported = !snap.generating;
+        baseline = snap.generating ? null : { count: snap.count, text: snap.text };
+        return null;
+      }
+      if (snap.generating) {
+        sawWriting = true;
+        reported = false;
+      }
+      if (snap.scrolling && !sawWriting) {
+        lastText = snap.text;
+        changedAt = now;
+        reported = true;
+        return null;
+      }
+      if (snap.generating || snap.text !== lastText) {
+        if (snap.text !== lastText) reported = false;
+        lastText = snap.text;
+        changedAt = now;
+        return null;
+      }
+      if (!snap.text || reported || now - changedAt < settleMs) return null;
+      if (baseline && baseline.count === snap.count && baseline.text === snap.text && !sawWriting) {
+        reported = true;
+        return null;
+      }
+      reported = true;
+      sawWriting = false;
+      return { path: snap.path, index: snap.count - 1, count: snap.count, text: snap.text };
+    },
+  };
+}
+
+/**
+ * Builds the page engine for one adapter.
+ * @param {object} adapter From core/adapters.
+ * @param {{document: Document, location: Location, window: Window, setInterval: Function, clearInterval: Function, now: () => number, sleep: (ms: number) => Promise<void>}} env
+ * @returns {{snapshot: () => object, watch: (report: Function) => (() => void), setAutoSend: (enabled: boolean) => void, sendText: (text: string, opts?: {autoSend?: boolean}) => Promise<{ok: boolean, pastedOnly?: boolean, error?: string}>}}
+ */
+function createEngine(adapter, env) {
+  const { document } = env;
+  let autoSend = false;
+  let lastScrollAt = 0;
+
+  if (document && typeof document.addEventListener === 'function') {
+    document.addEventListener('scroll', () => { lastScrollAt = env.now(); }, true);
+  }
+
+  const first = (selectors) => { for (const s of selectors) { const el = document.querySelector(s); if (el) return el; } return null; };
+  const replies = () => Array.from(document.querySelectorAll(adapter.replies)).filter((el) => !adapter.exclude || !el.closest(adapter.exclude));
+  const writing = () => {
+    const button = first(adapter.send);
+    if (adapter.stopIcon && button && button.querySelector(adapter.stopIcon)) return true;
+    return Boolean(adapter.stopButton && document.querySelector(adapter.stopButton));
+  };
+  const clickable = (b) => Boolean(b) && !b.disabled && b.getAttribute('aria-disabled') !== 'true' && !(adapter.stopIcon && b.querySelector(adapter.stopIcon));
+  const emptyEditor = (e) => (e.value !== undefined ? e.value === '' : e.textContent.trim() === '');
+
+  function snapshot() {
+    const list = replies();
+    const isWriting = writing();
+    const isScrolling = !isWriting && lastScrollAt > 0 && (env.now() - lastScrollAt < 2500);
+    return {
+      path: env.location.pathname,
+      count: list.length,
+      text: list.length ? textOf(list[list.length - 1], adapter.exclude) : '',
+      generating: isWriting,
+      scrolling: isScrolling,
+    };
+  }
+
+  function watch(report) {
+    const reader = createReader({ settleMs: adapter.settleMs });
+    const timer = env.setInterval(() => { const reply = reader.step(snapshot(), env.now()); if (reply) report(reply); }, adapter.pollMs);
+    return () => env.clearInterval(timer);
+  }
+
+  function setAutoSend(enabled) {
+    autoSend = Boolean(enabled);
+  }
+
+  async function sendText(text, opts = {}) {
+    if (opts.autoSend !== undefined) autoSend = Boolean(opts.autoSend);
+
+    const editor = first(adapter.editor);
+    if (!editor) return { ok: false, error: 'the chat input was not found on the page' };
+    editor.focus();
+
+    if (editor.tagName === 'TEXTAREA' || editor.tagName === 'INPUT') {
+      const proto = editor.tagName === 'TEXTAREA' ? env.window.HTMLTextAreaElement.prototype : env.window.HTMLInputElement.prototype;
+      const current = editor.value || '';
+      const nextValue = current.trim() ? `${current.replace(/\s+$/, '')}\n\n${text}` : text;
+      Object.getOwnPropertyDescriptor(proto, 'value').set.call(editor, nextValue);
+      editor.dispatchEvent(new env.window.Event('input', { bubbles: true }));
+    } else {
+      if (emptyEditor(editor)) {
+        document.execCommand('selectAll', false);
+      } else {
+        document.execCommand('insertText', false, '\n\n');
+      }
+      document.execCommand('insertText', false, text);
+    }
+
+    if (!autoSend) return { ok: true, pastedOnly: true };
+
+    const deadline = env.now() + adapter.sendWaitMs;
+    let button = first(adapter.send);
+    while (!clickable(button) && env.now() < deadline) {
+      if (!autoSend) return { ok: true, pastedOnly: true };
+      await env.sleep(150);
+      button = first(adapter.send);
+    }
+
+    if (!autoSend) return { ok: true, pastedOnly: true };
+    if (!clickable(button)) return { ok: false, error: 'the send button did not become available (is the AI still writing?)' };
+
+    await env.sleep(120 + Math.round(Math.random() * 380));
+    if (!autoSend) return { ok: true, pastedOnly: true };
+
+    button.click();
+    const until = env.now() + 3000;
+    while (env.now() < until) {
+      if (writing() || emptyEditor(editor)) return { ok: true };
+      await env.sleep(100);
+    }
+    return { ok: false, error: 'the message was typed but the chat did not take it' };
+  }
+
+  return { snapshot, watch, setAutoSend, sendText };
+}
+
+if (typeof process !== 'undefined' && process.type === 'renderer' && typeof require === 'function') {
+  const { ipcRenderer } = require('electron');
+  ipcRenderer.invoke('silt:page-adapter').then((adapter) => {
+    if (!adapter) return;
+    const engine = createEngine(adapter, {
+      document, location, window, now: () => Date.now(),
+      setInterval: (fn, ms) => setInterval(fn, ms), clearInterval: (id) => clearInterval(id),
+      sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    });
+    engine.watch((reply) => ipcRenderer.send('silt:reply', reply));
+    ipcRenderer.on('silt:autosend', (_event, enabled) => engine.setAutoSend(enabled));
+    ipcRenderer.on('silt:send', async (_event, message) => {
+      const result = await engine.sendText(message.text, { autoSend: message.autoSend })
+        .catch((err) => ({ ok: false, error: String(err && err.message) }));
+      ipcRenderer.send('silt:send-result', { id: message.id, ...result });
+    });
+  }).catch((err) => ipcRenderer.send('silt:page-error', String(err && err.message)));
+}
+
+if (typeof module !== 'undefined' && module.exports) module.exports = { textOf, createReader, createEngine };

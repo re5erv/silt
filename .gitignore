@@ -1,0 +1,5 @@
+node_modules/
+.silt/
+dist/
+roof/*
+!roof/.gitkeep

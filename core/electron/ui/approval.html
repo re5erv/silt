@@ -1,0 +1,27 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'">
+  <title>SILT Approval</title>
+  <link rel="stylesheet" href="approval.css">
+</head>
+<body>
+  <div class="backdrop">
+    <div class="card" role="dialog" aria-modal="true" aria-labelledby="title">
+      <div class="top-bar">SILT: Security</div>
+
+      <div class="divider"></div>
+      <h2 id="title">Run command in project folder?</h2>
+      <p class="hint">Target directory: roof/</p>
+      <pre id="command"></pre>
+      <div class="divider"></div>
+      <div class="actions">
+        <button type="button" id="deny" class="btn-deny">Deny (Esc)</button>
+        <button type="button" id="allow" class="btn-allow">Allow once</button>
+      </div>
+    </div>
+  </div>
+  <script src="approval.js"></script>
+</body>
+</html>
