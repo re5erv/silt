@@ -14,7 +14,7 @@ const MODAL_HEIGHT = 265;
 const SECURE_PREFERENCES = { contextIsolation: true, nodeIntegration: false, sandbox: true };
 
 const STARTER_CONTEXT = [
-  'You are connected to SILT (https://github.com), an open-source local project-folder bridge.',
+  'You are connected to SILT (https://github.com/re5erv/silt), an open-source local project-folder bridge.',
   'When you want to inspect, edit or test files in the project folder, output one or more valid JSON objects inside ```json fences using this exact shape:',
   '{"tool":"<name>","arguments":{...}}',
   '',
