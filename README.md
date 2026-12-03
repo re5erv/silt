@@ -6,23 +6,22 @@
 
 <p align="center">
   <b>Self-Building Program</b><br>
-  <i>The AI breaks things — SILT rolls them back.</i>
+  <i>The AI breaks things, SILT rolls them back.</i>
 </p>
 
 <p align="center">
   <a href="README.ru.md">Русский</a> · <b>MIT License</b> · <b>Windows</b> · <b>Electron</b> · <b>v1.0.0</b>
 </p>
 
-
 ---
 
-**SILT** is a free, open-source desktop app that turns the browser AI you already use — **DeepSeek, Qwen, Kimi** — into a local coding agent for a folder on your computer. No API keys, no subscriptions: SILT works directly through the free web chats you are logged into.
+**SILT** is a free, open-source desktop app that turns the browser AI you already use (**DeepSeek, Qwen, Kimi**) into a local coding agent for a folder on your computer. No API keys, no subscriptions: SILT works directly through the free web chats you are logged into.
 
 It reads the AI's replies, executes commands inside a **sandboxed work folder (`roof/`)**, and types the results back into the chat. Before every burst of changes it saves a **snapshot**, so a broken project is always one rollback away.
 
 ## Why
 
-AI code editors are either paid, require API keys, or make you nervous — because the AI will eventually break something, and then you spend an evening restoring files by hand. SILT is the safety harness for that: let the AI try, keep the parachute.
+AI code editors are either paid, require API keys, or make you nervous: the AI will eventually break something, and then you spend an evening restoring files by hand. SILT is the safety harness for that (let the AI try, keep the parachute).
 
 ## How it works
 
@@ -47,9 +46,9 @@ flowchart LR
 - **Six tools for the AI:** `read_file`, `write_file`, `list_files`, `run_command`, `snapshot`, `rollback`. `write_file` checks `.js` and `.json` syntax automatically; long files are written in parts with `append`.
 - **Styled Security Gate.** `run_command` shows an in-app confirmation modal (`SILT: Security`) before running anything (only safe read-only checks like `node --check` and `npm test` without shell operators pass automatically).
 - **Manual mode & configurable Autowork.** By default, SILT pastes results into the input box so you send them yourself. Enabling **Autowork** automates sending with millisecond-randomized human delays and a 3-step **Speed / Ban risk** slider:
-  - **Slow** (`4–10s`, Low risk)
-  - **Norm** (`3–7s`, Med risk)
-  - **Fast** (`2–5s`, High risk)
+  - **Slow** (`4-10s`, Low risk)
+  - **Norm** (`3-7s`, Med risk)
+  - **Fast** (`2-5s`, High risk)
 - **One-click context setup.** The **Paste JSON context** button in the sidebar inserts the starter tool prompt into any new chat.
 - **Isolated sessions.** Every AI provider runs in its own persistent session partition, and external OAuth/links open cleanly in your default browser.
 - **No runtime dependencies.** Plain Node and Electron; hand-written MCP subset (JSON-RPC over stdio); snapshots are plain folder copies.
@@ -58,7 +57,7 @@ flowchart LR
 
 ### Option A: Standalone Windows app (no Node.js required)
 1. Download **`SILT.exe`** from the [Releases](https://github.com) page.
-2. Put `SILT.exe` into any folder and run it — `roof/` and `.silt/` will be created right next to the executable.
+2. Put `SILT.exe` into any folder and run it: `roof/` and `.silt/` will be created right next to the executable.
 3. Pick **DeepSeek**, **Qwen**, or **Kimi** in the sidebar and log in.
 4. Click **Paste JSON context**, type your task after `Task: `, and press Enter.
 
