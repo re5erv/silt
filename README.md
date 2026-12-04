@@ -19,6 +19,14 @@
 
 It reads the AI's replies, executes commands inside a **sandboxed work folder (`roof/`)**, and types the results back into the chat. Before every burst of changes it saves a **snapshot**, so a broken project is always one rollback away.
 
+> [!TIP]
+> **Verified by VirusTotal (v1.0.0)**
+>
+> All release files are built from open source and verified clean:
+> - **[Installer scan report (SILT-Setup.exe)](https://www.virustotal.com/gui/file/3650ba7a98923dce7566b5657c30c57cfa62a1e860954413051f460cf9995013?nocache=1)**
+> - **[Application scan report (SILT.exe)](https://www.virustotal.com/gui/file/58e75e4c3511f1e40a5f5dfa4d269c8fa5b88b44b79c22b87450a1e8e85db003/detection)**
+
+
 ## Why
 
 AI code editors are either paid, require API keys, or make you nervous: the AI will eventually break something, and then you spend an evening restoring files by hand. SILT is the safety harness for that (let the AI try, keep the parachute).
