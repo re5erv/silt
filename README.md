@@ -24,7 +24,7 @@ It reads the AI's replies, executes commands inside a **sandboxed work folder (`
 >
 > All release files are built from open source and verified clean:
 > - **[Installer scan report (SILT-Setup.exe)](https://www.virustotal.com/gui/file/8548f208e25351c36a3a0e3086ed47c43fdb5a8f2bca9af4e7ca7b4630c8fc2b?nocache=1)**
-> - **[Updater / App scan report (SILT-Update.exe)](https://www.virustotal.com/gui/file/f9bff3267530dc6705fa82b2199118f0cb0677f8b2a84a6004d5666cce8aa362?nocache=1)**
+> - **[Updater scan report (SILT-Update.exe)](https://www.virustotal.com/gui/file/f9bff3267530dc6705fa82b2199118f0cb0677f8b2a84a6004d5666cce8aa362?nocache=1)**
 
 ## Why
 
