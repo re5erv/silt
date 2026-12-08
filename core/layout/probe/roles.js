@@ -191,28 +191,36 @@ function roles(cfg, geo, sel, doc) {
    * Assistant reply containers: repeated blocks with rich markdown content.
    * userSample (normalized start of SILT's own pasted message) rules out user turns.
    */
+  /**
+   * Assistant reply containers: blocks with rich markdown or structured content.
+   * Filters out user turns via userSample while preserving shared container classes.
+   */
   function reply(inp, userSample) {
     const root = conversationRoot();
     const groups = new Map();
     const all = Array.from(root.querySelectorAll('*')).slice(0, cfg.maxScanNodes);
     for (const el of all) {
       if (!BLOCK.test(el.tagName) || (inp && el.contains(inp))) continue;
-      if ((el.textContent || '').length < 12 || !geo.visible(el)) continue;
+      if ((el.textContent || '').length < 10 || !geo.visible(el)) continue;
       const key = sigOf(el);
       if (!distinct(key)) continue;
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(el);
     }
+    const sample = norm(userSample);
     const ranked = [];
     groups.forEach((list) => {
-      const members = list.filter((m) => !list.some((o) => o !== m && o.contains(m)));
+      const top = list.filter((m) => !list.some((o) => o !== m && o.contains(m)));
+      const members = sample ? top.filter((m) => norm(m.textContent).indexOf(sample) === -1) : top;
+      if (!members.length) return;
+      const hadUserTurn = members.length < top.length;
       const rich = members.filter((m) => m.querySelector(RICH)).length / members.length;
-      if (rich < 0.5) return;
-      if (userSample && members.some((m) => norm(m.textContent).indexOf(userSample) !== -1)) return;
+      const hasCode = members.some((m) => m.querySelector('pre, code'));
+      if (rich < 0.3 && !hasCode && !hadUserTurn) return;
       const cx = members.map((m) => geo.center(geo.rect(m)).x / geo.vw);
-      const central = cx.filter((x) => x > 0.2 && x < 0.85).length / cx.length;
+      const central = cx.filter((x) => x > 0.15 && x < 0.9).length / cx.length;
       const avg = members.reduce((a, m) => a + m.textContent.length, 0) / members.length;
-      let s = 0.4 * rich + 0.2 * Math.min(1, members.length / 2) + 0.15 * clamp(Math.log10(avg) / 3, 0, 1) + 0.15 * central;
+      let s = 0.35 * rich + (hasCode ? 0.2 : 0) + (hadUserTurn ? 0.15 : 0) + 0.15 * Math.min(1, members.length / 2) + 0.15 * clamp(Math.log10(avg) / 3, 0, 1) + 0.1 * central;
       if (members.some((m) => m.closest(CHROME))) s -= 0.3;
       ranked.push({ members, score: clamp(s, 0, 1), why: ['rich:' + rich.toFixed(2), 'n:' + members.length] });
     });
@@ -224,6 +232,7 @@ function roles(cfg, geo, sel, doc) {
     }
     return null;
   }
+
 
   return { input, send, stop, reply, norm };
 }

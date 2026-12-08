@@ -40,7 +40,7 @@ const STARTER_CONTEXT = [
  * Creates the main window with the sidebar and tab editor.
  * @param {object} deps
  */
-function createWindowManager({ electron, ais, tabStore, runtimeDir, logger, iconPath, sidebarPreload, sidebarHtml, pagePreload, approvalPreload, approvalHtml, tabEditorPreload, tabEditorHtml, onSpeedChange, onViewReady, bridge }) {
+function createWindowManager({ electron, ais, onForceHeal, tabStore, runtimeDir, logger, iconPath, sidebarPreload, sidebarHtml, pagePreload, approvalPreload, approvalHtml, tabEditorPreload, tabEditorHtml, onSpeedChange, onViewReady, bridge }) {
   const { BaseWindow, WebContentsView, ipcMain, shell } = electron;
   const win = new BaseWindow({ width: 1280, height: 860, title: 'SILT', ...(iconPath ? { icon: iconPath } : {}) });
   if (typeof win.removeMenu === 'function') win.removeMenu();
@@ -237,10 +237,18 @@ function createWindowManager({ electron, ais, tabStore, runtimeDir, logger, icon
   ipcMain.handle('silt:speed-state', (event) => (fromSidebar(event) ? speedMode : null));
   ipcMain.handle('silt:approval-current', (event) => (fromApproval(event) ? currentCommand : ''));
   ipcMain.handle('silt:tab-editor-current', (event) => (fromEditor(event) ? editorPayload : null));
+  
+  ipcMain.on('silt:heal-layout', () => {
+    if (!activeId || typeof onForceHeal !== 'function') return;
+    const ai = getTabs().find((a) => a.id === activeId);
+    const view = views.get(activeId);
+   if (ai && view && view.webContents) onForceHeal(ai, view.webContents);
+  });
 
   ipcMain.on('silt:select', (event, id) => { if (fromSidebar(event) && typeof id === 'string') select(id); });
   ipcMain.on('silt:nav', (event, action) => {
     if (!fromSidebar(event) || !activeId) return;
+    const ai = getTabs().find((a) => a.id === activeId);
     const view = views.get(activeId);
     const wc = view && view.webContents;
     if (!wc) return;
@@ -252,8 +260,8 @@ function createWindowManager({ electron, ais, tabStore, runtimeDir, logger, icon
       else if (typeof wc.canGoForward === 'function' && wc.canGoForward()) wc.goForward();
     } else if (action === 'reload' && typeof wc.reload === 'function') {
       wc.reload();
+      if (ai && typeof onViewReady === 'function') setTimeout(() => { if (!wc.isDestroyed()) onViewReady(ai, wc); }, 2500);
     } else if (action === 'home') {
-      const ai = getTabs().find((a) => a.id === activeId);
       if (ai && typeof wc.loadURL === 'function') wc.loadURL(ai.url).catch((err) => logger.error(`cannot load ${ai.url}`, err));
     }
   });
@@ -262,21 +270,34 @@ function createWindowManager({ electron, ais, tabStore, runtimeDir, logger, icon
     const ai = getTabs().find((a) => a.id === activeId);
     const view = views.get(activeId);
     if (!ai || !view || !view.webContents) return;
-    const res = await loginViaExternalBrowser({
-      url: ai.url,
-      hosts: ai.hosts,
-      targetSession: view.webContents.session,
-      profileDir: `${runtimeDir || '.silt'}/auth-browser-${ai.id}`,
-      onStatus: setStatus,
-      logger,
-    });
-    if (res.ok) {
-      setStatus(`${ai.name}: logged in (${res.count} cookies)`);
-      view.webContents.loadURL(ai.url).catch((err) => logger.error(`cannot load ${ai.url}`, err));
-    } else {
-      setStatus(`${ai.name}: ${res.error}`);
+    try {
+      const res = await loginViaExternalBrowser({
+        url: ai.url,
+        hosts: ai.hosts,
+        targetSession: view.webContents.session,
+        profileDir: `${runtimeDir || '.silt'}/auth-browser-${ai.id}`,
+        onStatus: setStatus,
+        logger,
+      });
+      if (res.ok) {
+        setStatus(`${ai.name}: logged in (${res.count} items)`);
+        if (!view.webContents.isDestroyed()) {
+          if (res.localStorage && Object.keys(res.localStorage).length) {
+            const entries = JSON.stringify(res.localStorage);
+            await view.webContents.executeJavaScript(`(() => { const d = ${entries}; for (const [k, v] of Object.entries(d)) localStorage.setItem(k, v); })()`).catch((err) => logger.warn('ls import failed', err));
+          }
+          view.webContents.loadURL(ai.url).catch((err) => logger.error(`cannot load ${ai.url}`, err));
+        }
+      } else {
+
+        setStatus(`${ai.name}: ${res.error}`);
+      }
+    } catch (err) {
+      logger.error('browser-login failed', err);
+      setStatus(`${ai.name}: browser login failed`);
     }
   });
+
 
   ipcMain.on('silt:open-tab-editor', (event, req) => {
     if (!fromSidebar(event) || !req) return;

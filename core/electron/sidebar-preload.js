@@ -21,6 +21,8 @@ contextBridge.exposeInMainWorld('silt', {
   onAutoSend: (callback) => ipcRenderer.on('silt:autosend', (_event, enabled) => callback(enabled)),
   onSpeedMode: (callback) => ipcRenderer.on('silt:speed', (_event, mode) => callback(mode)),
   browserLogin: () => ipcRenderer.send('silt:browser-login'),
+  healLayout: () => ipcRenderer.send('silt:heal-layout'),
+
 
     /** @param {'back'|'forward'|'reload'|'home'} action */
   navigate: (action) => ipcRenderer.send('silt:nav', action),

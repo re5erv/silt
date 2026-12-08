@@ -133,7 +133,26 @@ function selectors(cfg, doc, win) {
       const as = unique(anc);
       for (const t of tries.concat([tag])) if (exact(as + ' ' + t)) return as + ' ' + t;
     }
+    // Fallback when user and assistant turns share the exact same class (e.g. Kimi):
+    // check if each member's container has a preceding sibling (like an AI avatar) that non-members lack.
+    const baseSel = tries.find((t) => t !== tag && matches(t).length > want.size);
+    if (baseSel) {
+      let cur = first.parentElement;
+      for (let d = 0; cur && cur !== doc.documentElement && d < 4; d++) {
+        const prev = cur.previousElementSibling;
+        if (prev) {
+          const prevSel = fragments(prev)[0];
+          const curSel = fragments(cur)[0];
+          if (prevSel && curSel) {
+            const relSel = prevSel + ' + ' + curSel + ' ' + baseSel;
+            if (exact(relSel)) return relSel;
+          }
+        }
+        cur = cur.parentElement;
+      }
+    }
     return null;
+
   }
 
   return { stableToken, stableValue, unique, group, matches, classes };

@@ -18,8 +18,8 @@ module.exports = {
     '.send-button-container button',
     'button[type="submit"]',
   ],
-  stopIcon: 'rect',
+  stopIcon: null,
   stopButton: '[data-testid="msh-chatinput-stop-button"], .stop-button',
-  replies: '.segment-assistant .markdown-body, .markdown-body',
-  exclude: '.tool-call, .search-plus, [class*="think"]',
+  replies: '.segment-avatar + .segment-container .segment-content-box, .segment-assistant .markdown-body, .markdown-body',
+  exclude: null,
 };

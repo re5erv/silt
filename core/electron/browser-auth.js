@@ -2,7 +2,7 @@
 /**
  * @module electron/browser-auth
  * Launches a clean system Chromium browser (Chrome or Edge) with CDP enabled so the user can pass
- * Google OAuth natively, then imports all cookies (including HttpOnly) into the active SILT tab session.
+ * Google OAuth natively, then imports cookies and localStorage into the active SILT tab session.
  */
 const fs = require('fs');
 const path = require('path');
@@ -31,13 +31,20 @@ function findBrowserExe() {
  * Sends a single CDP command over WebSocket and returns its result.
  * @param {string} wsUrl
  * @param {string} method
+ * @param {object} [params]
  * @returns {Promise<object>}
  */
-function sendCdpCommand(wsUrl, method) {
+function sendCdpCommand(wsUrl, method, params = {}) {
   return new Promise((resolve, reject) => {
-    const ws = new WebSocket(wsUrl);
+    let ws;
+    try {
+      ws = new WebSocket(wsUrl);
+    } catch (err) {
+      reject(err);
+      return;
+    }
     const timer = setTimeout(() => { try { ws.close(); } catch (_e) { /* ignore */ } reject(new Error('CDP timeout')); }, 4000);
-    ws.onopen = () => ws.send(JSON.stringify({ id: 1, method }));
+    ws.onopen = () => ws.send(JSON.stringify({ id: 1, method, params }));
     ws.onmessage = (event) => {
       try {
         const msg = JSON.parse(String(event.data));
@@ -53,17 +60,35 @@ function sendCdpCommand(wsUrl, method) {
 }
 
 /**
- * Fetches browser cookies via Chrome DevTools Protocol HTTP/WS endpoints.
+ * Fetches browser cookies and page localStorage via Chrome DevTools Protocol.
  * @param {number} port
- * @returns {Promise<object[]>}
+ * @param {string[]} allowedHosts
+ * @returns {Promise<{cookies: object[], localStorage: Record<string, string>}>}
  */
-async function fetchCdpCookies(port) {
-  const res = await fetch(`http://127.0.0.1:${port}/json/version`);
-  if (!res.ok) return [];
-  const info = await res.json();
-  if (!info.webSocketDebuggerUrl) return [];
-  const result = await sendCdpCommand(info.webSocketDebuggerUrl, 'Storage.getCookies');
-  return Array.isArray(result.cookies) ? result.cookies : [];
+async function fetchCdpState(port, allowedHosts) {
+  const verRes = await fetch(`http://127.0.0.1:${port}/json/version`);
+  if (!verRes.ok) return { cookies: [], localStorage: {} };
+  const info = await verRes.json();
+  if (!info.webSocketDebuggerUrl) return { cookies: [], localStorage: {} };
+  const cookieRes = await sendCdpCommand(info.webSocketDebuggerUrl, 'Storage.getCookies');
+  const cookies = Array.isArray(cookieRes.cookies) ? cookieRes.cookies : [];
+
+  let localStorage = {};
+  try {
+    const listRes = await fetch(`http://127.0.0.1:${port}/json/list`);
+    const targets = listRes.ok ? await listRes.json() : [];
+    const page = targets.find((t) => t.type === 'page' && t.webSocketDebuggerUrl && allowedHosts.some((h) => String(t.url || '').includes(h)));
+    if (page) {
+      const evalRes = await sendCdpCommand(page.webSocketDebuggerUrl, 'Runtime.evaluate', {
+        expression: 'JSON.stringify(Object.assign({}, window.localStorage))',
+        returnByValue: true,
+      });
+      const raw = evalRes && evalRes.result && evalRes.result.value;
+      if (typeof raw === 'string') localStorage = JSON.parse(raw);
+    }
+  } catch (_e) { /* page target unavailable */ }
+
+  return { cookies, localStorage };
 }
 
 /**
@@ -101,9 +126,9 @@ async function importCookiesToSession(targetSession, cookies, allowedHosts) {
 }
 
 /**
- * Opens an external Chromium window for login and syncs cookies back into the tab's session.
+ * Opens an external Chromium window for login and syncs cookies + localStorage back into the tab.
  * @param {{url: string, hosts: string[], targetSession: object, profileDir: string, onStatus?: (text: string) => void, logger: import('../logger').Logger}} opts
- * @returns {Promise<{ok: boolean, count?: number, error?: string}>}
+ * @returns {Promise<{ok: boolean, count?: number, localStorage?: Record<string, string>, error?: string}>}
  */
 async function loginViaExternalBrowser({ url, hosts, targetSession, profileDir, onStatus, logger }) {
   const exe = findBrowserExe();
@@ -123,43 +148,22 @@ async function loginViaExternalBrowser({ url, hosts, targetSession, profileDir, 
   child.on('exit', () => { closed = true; });
   if (typeof onStatus === 'function') onStatus('Complete login in browser, then close it...');
 
-  let initialKeys = new Set();
-  for (let i = 0; i < 20; i += 1) {
-    await new Promise((r) => setTimeout(r, 300));
-    try {
-      const boot = await fetchCdpCookies(port);
-      if (boot.length || i > 5) {
-        initialKeys = new Set(boot.map((c) => `${c.domain}:${c.name}=${c.value}`));
-        break;
-      }
-    } catch (_e) { /* browser still starting */ }
-  }
-
-  let latestCookies = [];
-  const deadline = Date.now() + 5 * 60 * 1000;
+  let latest = { cookies: [], localStorage: {} };
+  const deadline = Date.now() + 10 * 60 * 1000;
   while (!closed && Date.now() < deadline) {
-    await new Promise((r) => setTimeout(r, 1200));
+    await new Promise((r) => setTimeout(r, 800));
     try {
-      const current = await fetchCdpCookies(port);
-      if (current.length) latestCookies = current;
-      const newAuthCookies = current.filter((c) => {
-        const key = `${c.domain}:${c.name}=${c.value}`;
-        const dom = String(c.domain || '').replace(/^\./, '').toLowerCase();
-        const isTarget = hosts.some((h) => dom === h || dom.endsWith(`.${h}`));
-        return isTarget && !initialKeys.has(key) && /token|session|auth|sid|jwt|user/i.test(c.name);
-      });
-      if (newAuthCookies.length > 0) {
-        await new Promise((r) => setTimeout(r, 1000));
-        latestCookies = await fetchCdpCookies(port);
-        try { child.kill(); } catch (_e) { /* ignore */ }
-        break;
-      }
+      const current = await fetchCdpState(port, hosts);
+      if (current.cookies.length || Object.keys(current.localStorage).length) latest = current;
     } catch (_e) { /* browser closed by user */ }
   }
 
-  const imported = await importCookiesToSession(targetSession, latestCookies, hosts);
-  logger.info(`browser-auth: imported ${imported} cookie(s) for ${url}`);
-  return imported > 0 ? { ok: true, count: imported } : { ok: false, error: 'No login cookies captured' };
+  const imported = await importCookiesToSession(targetSession, latest.cookies, hosts);
+  const lsCount = Object.keys(latest.localStorage).length;
+  logger.info(`browser-auth: imported ${imported} cookie(s) and ${lsCount} storage key(s) for ${url}`);
+  return (imported > 0 || lsCount > 0)
+    ? { ok: true, count: imported + lsCount, localStorage: latest.localStorage }
+    : { ok: false, error: 'No login data captured' };
 }
 
 module.exports = { loginViaExternalBrowser, findBrowserExe };

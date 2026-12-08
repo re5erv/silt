@@ -2,7 +2,7 @@
 /**
  * @module layout/adapter-bridge
  * Bridges SILT adapter definitions (editor, send, replies, stopButton) with the layout self-healing module
- * (input, send, reply, stop) and repairs broken selectors silently in the background.
+ * (input, send, reply, stop) and supports both silent background repair and manual re-detection.
  */
 
 const USER_SAMPLE = 'You are connected to SILT';
@@ -32,10 +32,17 @@ function applySelectors(adapter, selectors) {
   const out = { ...adapter };
   if (selectors.input) out.editor = [selectors.input, ...(adapter.editor || []).filter((s) => s !== selectors.input)];
   if (selectors.send) out.send = [selectors.send, ...(adapter.send || []).filter((s) => s !== selectors.send)];
-  if (selectors.reply) out.replies = selectors.reply;
+  if (selectors.reply) {
+    out.replies = selectors.reply;
+    out.stopIcon = null;
+    out.exclude = null;
+  }
+
   if (selectors.stop) out.stopButton = selectors.stop;
   return out;
 }
+
+
 
 /**
  * Inspects page state to skip login/landing pages and detect whether a conversation has started.
@@ -63,9 +70,8 @@ async function inspectPageState(wc, replySelector) {
 }
 
 /**
- * Creates a manager that silently checks and heals AI page layouts on load and serves updated adapters.
+ * Creates a manager that checks and heals AI page layouts on load and via manual trigger.
  * @param {{layout: object, getBaseAdapter: (id: string) => object|null, onStatus?: (text: string) => void, logger: import('../logger').Logger}} deps
- * @returns {{getAdapter: (id: string) => object|null, checkView: (ai: {id: string, name: string, url: string}, wc: object) => Promise<void>}}
  */
 function createLayoutGuard({ layout, getBaseAdapter, onStatus, logger }) {
   const overrides = new Map();
@@ -78,20 +84,34 @@ function createLayoutGuard({ layout, getBaseAdapter, onStatus, logger }) {
     return patch ? applySelectors(base, patch) : base;
   }
 
+  function applyHealed(ai, wc, rawAdapter, healed) {
+    if (!healed || !healed.healed || !healed.healed.length) return false;
+    const merged = { ...(overrides.get(ai.id) || {}), ...healed.selectors };
+    const updated = applySelectors(rawAdapter, merged);
+    overrides.set(ai.id, merged);
+    if (typeof onStatus === 'function') onStatus(`${ai.name}: layout repaired (${healed.healed.join(', ')})`);
+    if (!wc.isDestroyed() && typeof wc.send === 'function') wc.send('silt:update-adapter', updated);
+    logger.info(`layout: ${ai.id} healed (${healed.healed.join(', ')})`);
+    return true;
+  }
+
   async function checkView(ai, wc) {
     const rawAdapter = getBaseAdapter(ai.id);
     if (!rawAdapter) return;
-    const state = await inspectPageState(wc, rawAdapter.replies);
+    const state = await inspectPageState(wc, getAdapter(ai.id).replies);
     if (state.skip) return;
 
     const liveUrl = typeof wc.getURL === 'function' && wc.getURL().startsWith('http') ? wc.getURL() : ai.url;
     const site = new URL(liveUrl).hostname;
-    const fullBase = adapterToBase(rawAdapter);
-    const checkBase = state.hasMessages ? fullBase : (fullBase.input ? { input: fullBase.input } : fullBase);
+    const fullBase = adapterToBase(getAdapter(ai.id));
 
-    const res = await layout.resolve(wc, site, checkBase, { userSample: USER_SAMPLE });
+    const res = await layout.resolve(wc, site, fullBase, { userSample: USER_SAMPLE });
     if (res.ok) {
-      if (res.source === 'cache') overrides.set(ai.id, { ...(overrides.get(ai.id) || {}), ...res.selectors });
+      if (res.source === 'cache') {
+        const merged = { ...(overrides.get(ai.id) || {}), ...res.selectors };
+        overrides.set(ai.id, merged);
+        if (!wc.isDestroyed() && typeof wc.send === 'function') wc.send('silt:update-adapter', applySelectors(rawAdapter, merged));
+      }
       return;
     }
     if (!res.needsHeal) return;
@@ -101,16 +121,24 @@ function createLayoutGuard({ layout, getBaseAdapter, onStatus, logger }) {
     attempted.add(attemptKey);
 
     const healed = await layout.heal(wc, site, fullBase, { userSample: USER_SAMPLE });
-    if (healed.healed && healed.healed.length) {
-      const updated = applySelectors(rawAdapter, healed.selectors);
-      overrides.set(ai.id, healed.selectors);
-      if (typeof onStatus === 'function') onStatus(`${ai.name}: layout auto-repaired`);
-      if (!wc.isDestroyed() && typeof wc.send === 'function') wc.send('silt:update-adapter', updated);
-      logger.info(`layout: ${ai.id} auto-healed (${healed.healed.join(', ')})`);
+    applyHealed(ai, wc, rawAdapter, healed);
+  }
+
+
+  async function forceHealView(ai, wc) {
+    const rawAdapter = getBaseAdapter(ai.id);
+    if (!rawAdapter || !wc || (typeof wc.isDestroyed === 'function' && wc.isDestroyed())) return;
+    const liveUrl = typeof wc.getURL === 'function' && wc.getURL().startsWith('http') ? wc.getURL() : ai.url;
+    const site = new URL(liveUrl).hostname;
+    const fullBase = adapterToBase(rawAdapter);
+    if (typeof onStatus === 'function') onStatus(`${ai.name}: scanning layout...`);
+    const healed = await layout.heal(wc, site, fullBase, { userSample: USER_SAMPLE, force: ['input', 'send', 'reply'] });
+    if (!applyHealed(ai, wc, rawAdapter, healed) && typeof onStatus === 'function') {
+      onStatus(`${ai.name}: layout scan finished (no changes)`);
     }
   }
 
-  return { getAdapter, checkView };
+  return { getAdapter, checkView, forceHealView };
 }
 
 module.exports = { adapterToBase, applySelectors, createLayoutGuard };

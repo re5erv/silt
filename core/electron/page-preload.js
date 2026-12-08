@@ -42,7 +42,6 @@ function textOf(root, exclude) {
   return out.trim();
 }
 
-
 /**
  * Decides when a reply is finished and new. A reply is reported once, after the AI stopped writing and the text
  * stayed unchanged for settleMs. History scrolling without active generation is ignored.
@@ -50,12 +49,13 @@ function textOf(root, exclude) {
  * @returns {{step: (snap: {path: string, count: number, text: string, generating: boolean, scrolling?: boolean}, now: number) => ({path: string, index: number, count: number, text: string}|null)}}
  */
 function createReader({ settleMs }) {
-  let path = null, baseline = null, lastText = '', changedAt = 0, sawWriting = false, reported = false;
+  let path = null, baseline = null, lastCount = 0, lastText = '', changedAt = 0, sawWriting = false, reported = false;
 
   return {
     step(snap, now) {
       if (snap.path !== path) {
         path = snap.path;
+        lastCount = snap.count;
         lastText = snap.text;
         changedAt = now;
         sawWriting = snap.generating;
@@ -68,12 +68,14 @@ function createReader({ settleMs }) {
         reported = false;
       }
       if (snap.scrolling && !sawWriting) {
+        lastCount = snap.count;
         lastText = snap.text;
         changedAt = now;
         return null;
       }
-      if (snap.generating || snap.text !== lastText) {
-        if (snap.text !== lastText) reported = false;
+      if (snap.generating || snap.count !== lastCount || snap.text !== lastText) {
+        if (snap.count !== lastCount || snap.text !== lastText) reported = false;
+        lastCount = snap.count;
         lastText = snap.text;
         changedAt = now;
         return null;
@@ -90,19 +92,36 @@ function createReader({ settleMs }) {
   };
 }
 
+const isSelector = (v) => typeof v === 'string' && v.trim() !== '';
+
+/**
+ * Checks an adapter that arrives from the main process (after layout healing) before it replaces the current one.
+ * @param {*} a
+ * @returns {boolean}
+ */
+function isAdapter(a) {
+  if (!a || typeof a !== 'object') return false;
+  const list = (v) => Array.isArray(v) && v.length > 0 && v.every(isSelector);
+  const optional = (v) => v === null || v === undefined || isSelector(v);
+  return isSelector(a.replies) && list(a.editor) && list(a.send)
+    && optional(a.stopIcon) && optional(a.stopButton) && optional(a.exclude);
+}
+
 /**
  * Builds the page engine for one adapter.
- * @param {object} adapter From core/adapters.
+ * @param {object} initialAdapter From core/adapters.
  * @param {{document: Document, location: Location, window: Window, setInterval: Function, clearInterval: Function, now: () => number, sleep: (ms: number) => Promise<void>}} env
- * @returns {{snapshot: () => object, watch: (report: Function) => (() => void), setAutoSend: (enabled: boolean) => void, sendText: (text: string, opts?: {autoSend?: boolean}) => Promise<{ok: boolean, pastedOnly?: boolean, error?: string}>}}
+ * @returns {{snapshot: () => object, watch: (report: Function) => (() => void), setAdapter: (next: object) => boolean, setAutoSend: (enabled: boolean) => void, sendText: (text: string, opts?: {autoSend?: boolean}) => Promise<{ok: boolean, pastedOnly?: boolean, error?: string}>}}
  */
-function createEngine(adapter, env) {
+function createEngine(initialAdapter, env) {
   const { document } = env;
+  let adapter = initialAdapter;
+  let readerReset = false;
   let autoSend = false;
   let lastScrollAt = 0;
 
   if (document && typeof document.addEventListener === 'function') {
-    document.addEventListener('scroll', () => { lastScrollAt = env.now(); }, true);
+    document.addEventListener('wheel', () => { lastScrollAt = env.now(); }, { passive: true, capture: true });
   }
 
   const first = (selectors) => { for (const s of selectors) { const el = document.querySelector(s); if (el) return el; } return null; };
@@ -115,7 +134,7 @@ function createEngine(adapter, env) {
   const clickable = (b) => Boolean(b) && !b.disabled && b.getAttribute('aria-disabled') !== 'true' && !(adapter.stopIcon && b.querySelector(adapter.stopIcon));
   const emptyEditor = (e) => (e.value !== undefined ? e.value === '' : e.textContent.trim() === '');
 
-   function snapshot() {
+  function snapshot() {
     const nonEmpty = replies()
       .map((el) => textOf(el, adapter.exclude))
       .filter(Boolean);
@@ -132,9 +151,26 @@ function createEngine(adapter, env) {
 
 
   function watch(report) {
-    const reader = createReader({ settleMs: adapter.settleMs });
-    const timer = env.setInterval(() => { const reply = reader.step(snapshot(), env.now()); if (reply) report(reply); }, adapter.pollMs);
+    let reader = createReader({ settleMs: adapter.settleMs });
+    const timer = env.setInterval(() => {
+      if (readerReset) { reader = createReader({ settleMs: adapter.settleMs }); readerReset = false; }
+      const reply = reader.step(snapshot(), env.now());
+      if (reply) report(reply);
+    }, adapter.pollMs);
     return () => env.clearInterval(timer);
+  }
+
+  /**
+   * Swaps in healed selectors. The reader restarts, so replies already on the page count as old and are not reported.
+   * @param {object} next
+   * @returns {boolean} False when the adapter was refused.
+   */
+  function setAdapter(next) {
+    if (!isAdapter(next)) return false;
+    try { document.querySelector(next.replies); } catch (_err) { return false; }
+    adapter = { ...adapter, ...next };
+    readerReset = true;
+    return true;
   }
 
   function setAutoSend(enabled) {
@@ -165,6 +201,13 @@ function createEngine(adapter, env) {
 
     if (!autoSend) return { ok: true, pastedOnly: true };
 
+    const pressEnter = () => {
+      editor.focus();
+      editor.dispatchEvent(new env.window.KeyboardEvent('keydown', {
+        key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true,
+      }));
+    };
+
     const deadline = env.now() + adapter.sendWaitMs;
     let button = first(adapter.send);
     while (!clickable(button) && env.now() < deadline) {
@@ -174,39 +217,51 @@ function createEngine(adapter, env) {
     }
 
     if (!autoSend) return { ok: true, pastedOnly: true };
-    if (!clickable(button)) return { ok: false, error: 'the send button did not become available (is the AI still writing?)' };
-
     await env.sleep(120 + Math.round(Math.random() * 380));
     if (!autoSend) return { ok: true, pastedOnly: true };
 
-    button.click();
+    if (clickable(button)) {
+      button.click();
+    } else {
+      pressEnter();
+    }
+
     const until = env.now() + 3000;
-    let pressedEnter = false;
+    let triedEnter = !clickable(button);
     while (env.now() < until) {
       if (writing() || emptyEditor(editor)) return { ok: true };
-      if (!pressedEnter && env.now() > until - 2400) {
-        pressedEnter = true;
-        editor.dispatchEvent(new env.window.KeyboardEvent('keydown', {
-          key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true,
-        }));
+      if (!triedEnter && env.now() > until - 2400) {
+        triedEnter = true;
+        pressEnter();
       }
       await env.sleep(100);
     }
     return { ok: false, error: 'the message was typed but the chat did not take it' };
   }
 
-  return { snapshot, watch, setAutoSend, sendText };
+  return { snapshot, watch, setAdapter, setAutoSend, sendText };
 }
 
 if (typeof process !== 'undefined' && process.type === 'renderer' && typeof require === 'function') {
   const { ipcRenderer } = require('electron');
+  let engine = null;
+  let queued = null;
+  ipcRenderer.on('silt:update-adapter', (_event, next) => {
+    if (engine) engine.setAdapter(next);
+    else queued = next;
+  });
   ipcRenderer.invoke('silt:page-adapter').then((adapter) => {
     if (!adapter) return;
-    const engine = createEngine(adapter, {
-      document, location, window, now: () => Date.now(),
-      setInterval: (fn, ms) => setInterval(fn, ms), clearInterval: (id) => clearInterval(id),
+    engine = createEngine(adapter, {
+      document,
+      location,
+      window,
+      now: () => Date.now(),
+      setInterval: (fn, ms) => setInterval(fn, ms),
+      clearInterval: (id) => clearInterval(id),
       sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     });
+    if (queued) engine.setAdapter(queued);
     engine.watch((reply) => ipcRenderer.send('silt:reply', reply));
     ipcRenderer.on('silt:autosend', (_event, enabled) => engine.setAutoSend(enabled));
     ipcRenderer.on('silt:send', async (_event, message) => {
@@ -217,4 +272,7 @@ if (typeof process !== 'undefined' && process.type === 'renderer' && typeof requ
   }).catch((err) => ipcRenderer.send('silt:page-error', String(err && err.message)));
 }
 
-if (typeof module !== 'undefined' && module.exports) module.exports = { textOf, createReader, createEngine };
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = { textOf, createReader, createEngine, isAdapter };
+}
+

@@ -22,6 +22,8 @@ const { createAddonHost } = require('../addons/loader');
 const { createPacer } = require('../humanizer/pacer');
 const { createLedger } = require('../pipeline/ledger');
 const { createPipeline } = require('../pipeline/turn');
+const { checkForUpdates } = require('./updater');
+const pkg = require('../../package.json');
 
 const { app, dialog, ipcMain } = electron;
 const APP_DIR = path.resolve(__dirname, '..', '..');
@@ -97,6 +99,7 @@ async function start() {
     approvalHtml: path.join(__dirname, 'ui', 'approval.html'),
     tabEditorPreload: path.join(__dirname, 'tab-editor-preload.js'),
     tabEditorHtml: path.join(__dirname, 'ui', 'tab-editor.html'),
+    onForceHeal: layoutGuard.forceHealView,
     onSpeedChange: (mode) => pacer.setSpeedMode(mode),
     onViewReady: (ai, wc) => {
       const host = String(ai.url || '').toLowerCase();
@@ -111,6 +114,18 @@ async function start() {
   windows.getWindow().on('closed', () => app.quit());
   const initialTabs = tabStore.list();
   if (initialTabs[0]) windows.select(initialTabs[0].id);
+    setTimeout(() => {
+    checkForUpdates({
+      currentVersion: pkg.version,
+      execPath: process.execPath,
+      tmpDir: paths.tmp,
+      isPackaged: app.isPackaged,
+      askConfirm: (msg) => (windows ? windows.askCommandApproval(msg) : Promise.resolve(false)),
+      onStatus: (text) => { if (windows) windows.setStatus(text); },
+      onBeforeInstall: () => app.quit(),
+      logger,
+    });
+  }, 5000);
 }
 
 if (!app.requestSingleInstanceLock()) {

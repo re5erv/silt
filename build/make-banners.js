@@ -2,6 +2,7 @@
 const { app, BrowserWindow, nativeImage } = require('electron');
 const fs = require('fs');
 const path = require('path');
+const { version } = require('../package.json');
 
 const PATH_D = 'M339.46 24.9A85 85 0 0 1 399.57 0L844.43 0A85 85 0 0 1 904.54 24.9L1219.1 339.46A85 85 0 0 1 1244 399.57L1244 844.43A85 85 0 0 1 1219.1 904.54L904.54 1219.1A85 85 0 0 1 844.43 1244L399.57 1244A85 85 0 0 1 339.46 1219.1L24.9 904.54A85 85 0 0 1 0 844.43L0 399.57A85 85 0 0 1 24.9 339.46ZM408.29 154.06A48 48 0 0 1 442.23 140L461.08 140A16 16 0 0 1 472.39 144.69L643.39 315.69A16 16 0 0 1 632.08 343L477 343A20 20 0 0 0 457 363L457 421A20 20 0 0 0 477 441L818 441A20 20 0 0 0 838 421L838 194.98A16 16 0 0 1 865.31 183.66L1089.94 408.29A48 48 0 0 1 1104 442.23L1104 801.77A48 48 0 0 1 1089.94 835.71L865.31 1060.34A16 16 0 0 1 838 1049.02L838 823A20 20 0 0 0 818 803L477 803A20 20 0 0 0 457 823L457 881A20 20 0 0 0 477 901L632.08 901A16 16 0 0 1 643.39 928.31L472.39 1099.31A16 16 0 0 1 461.08 1104L442.23 1104A48 48 0 0 1 408.29 1089.94L154.06 835.71A48 48 0 0 1 140 801.77L140 442.23A48 48 0 0 1 154.06 408.29ZM633.61 167.31A16 16 0 0 1 644.92 140L724 140A16 16 0 0 1 740 156L740 235.08A16 16 0 0 1 712.69 246.39ZM633.61 1076.69A16 16 0 0 0 644.92 1104L724 1104A16 16 0 0 0 740 1088L740 1008.92A16 16 0 0 0 712.69 997.61Z';
 
@@ -70,7 +71,7 @@ app.whenReady().then(async () => {
         ctx.fillText('S I L T', w / 2, logoY + logoSize + 28);
         ctx.globalAlpha = 0.5;
         ctx.font = '400 10px system-ui, sans-serif';
-        ctx.fillText('v1.0.0', w / 2, logoY + logoSize + 46);
+        ctx.fillText('v${version}', w / 2, logoY + logoSize + 46);
       }
       return c.toDataURL('image/png');
     };
@@ -80,13 +81,11 @@ app.whenReady().then(async () => {
       c.width = 256; c.height = 256;
       const ctx = c.getContext('2d');
 
-      // Back folder tab
       ctx.fillStyle = '#23262B';
       ctx.beginPath();
       ctx.roundRect(16, 36, 102, 44, [14, 14, 0, 0]);
       ctx.fill();
 
-      // Main folder body
       ctx.fillStyle = '#141517';
       ctx.strokeStyle = '#383C44';
       ctx.lineWidth = 4;
@@ -95,7 +94,6 @@ app.whenReady().then(async () => {
       ctx.fill();
       ctx.stroke();
 
-      // SILT octagon emblem centered inside folder
       ctx.save();
       ctx.translate(82, 92);
       const s = 92 / 1244;

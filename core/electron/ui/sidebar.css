@@ -276,16 +276,17 @@ input[type="range"]::-webkit-slider-thumb {
 
 .nav-bar {
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  gap: 4px;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 2px;
   padding-top: 8px;
   border-top: 1px solid color-mix(in srgb, CanvasText 12%, transparent);
   flex-shrink: 0;
 }
 .nav-bar button {
+  min-width: 0;
   padding: 6px 0;
   text-align: center;
-  font-size: 14px;
+  font-size: 13px;
   background: color-mix(in srgb, CanvasText 5%, transparent);
   opacity: 0.78;
 }
@@ -293,3 +294,4 @@ input[type="range"]::-webkit-slider-thumb {
   background: color-mix(in srgb, CanvasText 12%, transparent);
   opacity: 1;
 }
+

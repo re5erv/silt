@@ -104,3 +104,25 @@ test('bridge: send resolves with the page answer; a wrong sender, a silent page,
   assert.match((await s.bridge.send('gemini', 'x')).error, /no adapter/);
   ds.destroyed = true; assert.match((await s.bridge.send('deepseek', 'x')).error, /not open/);
 });
+
+test('engine: healed selectors that arrive after load replace the old ones; the history on the page is not re-reported', () => {
+  const { createEngine } = require('../core/electron/page-preload');
+  const pages = { '.old': [], '.new': [e('DIV', [t('history')])] };
+  const doc = { addEventListener() {}, querySelector: (s) => { if (s === '!!bad') throw new SyntaxError('bad selector'); return null; }, querySelectorAll: (s) => pages[s] || [] };
+  const base = { id: 'k', editor: ['textarea'], send: ['button'], replies: '.old', exclude: null, stopIcon: null, stopButton: null, pollMs: 100, settleMs: 100 };
+  let now = 0, tick = null;
+  const engine = createEngine(base, { document: doc, location: { pathname: '/c' }, window: {}, setInterval: (fn) => { tick = fn; return 1; }, clearInterval() {}, now: () => now, sleep: async () => {} });
+  const reports = [];
+  engine.watch((r) => reports.push(r));
+  tick();
+  assert.strictEqual(engine.snapshot().text, '');                                                     // the old selector finds nothing
+  assert.strictEqual(engine.setAdapter({ ...base, replies: '!!bad' }), false);                        // a selector the page rejects
+  assert.strictEqual(engine.setAdapter({ replies: '' }), false);                                      // a malformed adapter
+  assert.strictEqual(engine.setAdapter({ ...base, replies: '.new' }), true);
+  for (now = 200; now <= 4000; now += 900) tick();
+  assert.deepStrictEqual(reports, []);                                                                // history is old, not a new reply
+  pages['.new'] = [e('DIV', [t('history')]), e('DIV', [t('{"tool":"list_files","arguments":{"depth":3}}')])];
+  now = 4100; tick(); now = 4300; tick(); now = 4500; tick();
+  assert.strictEqual(reports.length, 1);
+  assert.strictEqual(reports[0].text, '{"tool":"list_files","arguments":{"depth":3}}');
+});

@@ -14,7 +14,9 @@
 
   const authBtn = document.getElementById('nav-auth');
   if (authBtn) authBtn.addEventListener('click', () => window.silt.browserLogin());
-
+    const healBtn = document.getElementById('nav-heal');
+  if (healBtn) healBtn.addEventListener('click', () => window.silt.healLayout());
+  
   const rows = new Map();
   let activeTabId = null;
 
