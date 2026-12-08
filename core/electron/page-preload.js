@@ -22,6 +22,15 @@ function textOf(root, exclude) {
     if (node.nodeType !== 1) return;
     const tag = node.tagName.toUpperCase();
     if (SKIP.has(tag) || (exclude && node.matches(exclude))) return;
+    if (tag.includes('DSML')) {
+      const attrs = Array.from(node.attributes || []).map((a) => ` ${a.name}="${a.value}"`).join('');
+      newline();
+      out += `<${tag}${attrs}>`;
+      for (const child of node.childNodes) walk(child);
+      out += `</${tag}>`;
+      newline();
+      return;
+    }
     if (tag === 'BR') { out += '\n'; return; }
     if (tag === 'PRE') { newline(); out += node.textContent; newline(); return; }
     const block = BLOCK.has(tag);
@@ -32,6 +41,7 @@ function textOf(root, exclude) {
   walk(root);
   return out.trim();
 }
+
 
 /**
  * Decides when a reply is finished and new. A reply is reported once, after the AI stopped writing and the text
@@ -60,7 +70,6 @@ function createReader({ settleMs }) {
       if (snap.scrolling && !sawWriting) {
         lastText = snap.text;
         changedAt = now;
-        reported = true;
         return null;
       }
       if (snap.generating || snap.text !== lastText) {
@@ -106,18 +115,21 @@ function createEngine(adapter, env) {
   const clickable = (b) => Boolean(b) && !b.disabled && b.getAttribute('aria-disabled') !== 'true' && !(adapter.stopIcon && b.querySelector(adapter.stopIcon));
   const emptyEditor = (e) => (e.value !== undefined ? e.value === '' : e.textContent.trim() === '');
 
-  function snapshot() {
-    const list = replies();
+   function snapshot() {
+    const nonEmpty = replies()
+      .map((el) => textOf(el, adapter.exclude))
+      .filter(Boolean);
     const isWriting = writing();
     const isScrolling = !isWriting && lastScrollAt > 0 && (env.now() - lastScrollAt < 2500);
     return {
       path: env.location.pathname,
-      count: list.length,
-      text: list.length ? textOf(list[list.length - 1], adapter.exclude) : '',
+      count: nonEmpty.length,
+      text: nonEmpty.length ? nonEmpty[nonEmpty.length - 1] : '',
       generating: isWriting,
       scrolling: isScrolling,
     };
   }
+
 
   function watch(report) {
     const reader = createReader({ settleMs: adapter.settleMs });
@@ -169,8 +181,15 @@ function createEngine(adapter, env) {
 
     button.click();
     const until = env.now() + 3000;
+    let pressedEnter = false;
     while (env.now() < until) {
       if (writing() || emptyEditor(editor)) return { ok: true };
+      if (!pressedEnter && env.now() > until - 2400) {
+        pressedEnter = true;
+        editor.dispatchEvent(new env.window.KeyboardEvent('keydown', {
+          key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true,
+        }));
+      }
       await env.sleep(100);
     }
     return { ok: false, error: 'the message was typed but the chat did not take it' };

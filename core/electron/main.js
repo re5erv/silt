@@ -1,19 +1,24 @@
 'use strict';
 /**
  * @module electron/main
- * Entry point of the SILT desktop app: single instance, configuration, logging,
- * the MCP server process and the window with the list of AIs.
+ * Entry point of the SILT desktop app: single instance, configuration, user tabs, addons,
+ * the MCP server process and the window manager.
  */
 const path = require('path');
 const fs = require('fs');
 const electron = require('electron');
 const { loadConfig, loadAIs, resolvePaths } = require('../config');
+const { createTabStore } = require('../config/tabs');
 const { createLogger } = require('../logger');
 const { createMcpClient } = require('./mcp-client');
 const { createGate } = require('./approvals');
 const { createWindowManager } = require('./windows');
 const { createPageBridge } = require('./page-bridge');
-const { getAdapter } = require('../adapters');
+const { getAdapterForTab } = require('../adapters');
+const { createLayout } = require('../layout');
+const { createLayoutGuard } = require('../layout/adapter-bridge');
+const { attachQuirks } = require('../quirks');
+const { createAddonHost } = require('../addons/loader');
 const { createPacer } = require('../humanizer/pacer');
 const { createLedger } = require('../pipeline/ledger');
 const { createPipeline } = require('../pipeline/turn');
@@ -32,12 +37,18 @@ let windows = null;
  * @returns {Promise<void>}
  */
 async function start() {
+  app.userAgentFallback = app.userAgentFallback.replace(/\s*Electron\/[^\s]+/i, '').replace(/\s*silt\/[^\s]+/i, '');
   const config = loadConfig();
-  const ais = loadAIs();
+  const defaultAis = loadAIs();
   const paths = resolvePaths(WORK_DIR, config);
-  for (const dir of [paths.roof, paths.snapshots, paths.logs, paths.tmp]) fs.mkdirSync(dir, { recursive: true });
+  const addonsDir = path.join(WORK_DIR, 'addons');
+  for (const dir of [paths.roof, paths.snapshots, paths.logs, paths.tmp, addonsDir]) fs.mkdirSync(dir, { recursive: true });
   const logger = createLogger('main', { file: path.join(paths.logs, 'silt.log'), level: config.logging.level, stderr: !app.isPackaged });
   logger.info(`SILT starting (project folder ${paths.roof})`);
+
+  const tabStore = createTabStore({ file: path.join(paths.runtime, 'tabs.json'), defaults: defaultAis });
+  const addons = createAddonHost({ addonsDir, logger });
+  addons.runHook('onStart', { workDir: WORK_DIR, roofDir: paths.roof, logger });
 
   process.on('uncaughtException', (err) => { logger.error('uncaught exception', err); app.exit(1); });
   process.on('unhandledRejection', (reason) => { logger.error('unhandled rejection', reason); app.exit(1); });
@@ -55,7 +66,18 @@ async function start() {
 
   let pipeline = null;
   const pacer = createPacer({ minIntervalMs: config.pacing.minIntervalMs, jitterMs: config.pacing.jitterMs, maxPerHour: config.pacing.maxPerHour, initialMode: 1 });
-  const bridge = createPageBridge({ ipcMain, getAdapter, logger, onReply: (reply) => pipeline.handleReply(reply) });
+  const getTabAdapter = (id) => {
+    const tab = tabStore.list().find((t) => t.id === id);
+    return getAdapterForTab(tab || { id });
+  };
+  const layout = createLayout({ storeDir: path.join(paths.runtime, 'layout'), log: logger });
+  const layoutGuard = createLayoutGuard({
+    layout,
+    getBaseAdapter: getTabAdapter,
+    onStatus: (text) => { if (windows) windows.setStatus(text); },
+    logger,
+  });
+  const bridge = createPageBridge({ ipcMain, getAdapter: layoutGuard.getAdapter, logger, onReply: (reply) => pipeline.handleReply(reply) });
   pipeline = createPipeline({
     mcp, tools, logger, send: bridge.send, maxResultChars: config.pipeline.maxResultChars,
     ledger: createLedger({ file: path.join(paths.runtime, 'ledger.json'), max: config.pipeline.ledgerSize, logger }),
@@ -66,18 +88,29 @@ async function start() {
 
   const iconFile = path.join(__dirname, 'ui', 'icon.png');
   windows = createWindowManager({
-    electron, ais, logger, bridge,
+    electron, ais: tabStore.list(), tabStore, runtimeDir: paths.runtime, logger, bridge,
     iconPath: fs.existsSync(iconFile) ? iconFile : undefined,
     sidebarPreload: path.join(__dirname, 'sidebar-preload.js'),
     sidebarHtml: path.join(__dirname, 'ui', 'sidebar.html'),
     pagePreload: path.join(__dirname, 'page-preload.js'),
     approvalPreload: path.join(__dirname, 'approval-preload.js'),
     approvalHtml: path.join(__dirname, 'ui', 'approval.html'),
+    tabEditorPreload: path.join(__dirname, 'tab-editor-preload.js'),
+    tabEditorHtml: path.join(__dirname, 'ui', 'tab-editor.html'),
     onSpeedChange: (mode) => pacer.setSpeedMode(mode),
+    onViewReady: (ai, wc) => {
+      const host = String(ai.url || '').toLowerCase();
+      const quirkId = host.includes('qwen') ? 'qwen' : ai.id;
+      attachQuirks(quirkId, wc, logger);
+      addons.runHook('onTabReady', { tab: ai, webContents: wc, logger });
+      return layoutGuard.checkView(ai, wc);
+    },
   });
 
+
   windows.getWindow().on('closed', () => app.quit());
-  windows.select(ais[0].id);
+  const initialTabs = tabStore.list();
+  if (initialTabs[0]) windows.select(initialTabs[0].id);
 }
 
 if (!app.requestSingleInstanceLock()) {

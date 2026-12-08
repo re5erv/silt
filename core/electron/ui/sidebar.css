@@ -1,22 +1,33 @@
 :root { color-scheme: light dark; }
-html, body { height: 100%; box-sizing: border-box; }
+* { box-sizing: border-box; }
+html, body { height: 100%; }
 body {
   margin: 0;
-  padding: 10px 8px 22px;
+  padding: 12px 8px 14px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  font: 14px system-ui, sans-serif;
+  gap: 10px;
+  overflow: hidden;
+  font: 13.5px system-ui, -apple-system, Segoe UI, sans-serif;
   background: Canvas;
   color: CanvasText;
   user-select: none;
+}
+
+.top-area {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1 1 auto;
 }
 .brand {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin: 0 8px 10px;
-  opacity: 0.75;
+  margin: 0 8px 12px;
+  opacity: 0.8;
+  flex-shrink: 0;
 }
 .brand-logo {
   width: 16px;
@@ -26,51 +37,152 @@ body {
 h1 {
   margin: 0;
   font-size: 13px;
-  letter-spacing: 0.12em;
+  font-weight: 700;
+  letter-spacing: 0.14em;
 }
 
-ul { list-style: none; margin: 0; padding: 0; }
-button { display: block; width: 100%; margin: 0 0 4px; padding: 8px 10px; text-align: left; font: inherit; color: inherit; background: transparent; border: 1px solid transparent; border-radius: 6px; cursor: pointer; }
-#status { margin: 10px 8px 0; font-size: 12px; line-height: 1.35; opacity: 0.7; user-select: text; }
-button:hover { background: color-mix(in srgb, CanvasText 8%, transparent); }
-button[aria-current="true"] { border-color: color-mix(in srgb, CanvasText 35%, transparent); font-weight: 600; }
+ul#ais {
+  list-style: none;
+  margin: 0;
+  padding: 0 2px 0 0;
+  overflow-y: auto;
+  flex: 1 1 auto;
+  min-height: 40px;
+}
+ul#ais::-webkit-scrollbar { width: 4px; }
+ul#ais::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, CanvasText 22%, transparent);
+  border-radius: 4px;
+}
+
+.ai-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin: 0 0 3px;
+  border-radius: 7px;
+  transition: background 0.12s ease;
+}
+.ai-row:hover {
+  background: color-mix(in srgb, CanvasText 6%, transparent);
+}
+
+button {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 7px 10px;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: none;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: background 0.12s ease, opacity 0.12s ease;
+}
+button:hover {
+  background: color-mix(in srgb, CanvasText 8%, transparent);
+}
+button:active {
+  background: color-mix(in srgb, CanvasText 13%, transparent);
+}
+
+.ai-select {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 0.82;
+}
+.ai-select:hover {
+  background: transparent;
+  opacity: 1;
+}
+.ai-select[aria-current="true"] {
+  background: color-mix(in srgb, CanvasText 12%, transparent);
+  font-weight: 600;
+  opacity: 1;
+}
+
+.ai-edit {
+  flex: 0 0 auto;
+  width: 26px;
+  padding: 7px 0;
+  text-align: center;
+  font-size: 12px;
+  opacity: 0;
+}
+.ai-row:hover .ai-edit, .ai-edit:focus-visible {
+  opacity: 0.55;
+}
+.ai-edit:hover {
+  opacity: 1 !important;
+  background: color-mix(in srgb, CanvasText 10%, transparent);
+}
+
+.add-btn {
+  margin-top: 6px;
+  padding: 6px 10px;
+  text-align: center;
+  font-size: 15px;
+  font-weight: 600;
+  background: color-mix(in srgb, CanvasText 5%, transparent);
+  opacity: 0.75;
+  flex-shrink: 0;
+}
+.add-btn:hover {
+  background: color-mix(in srgb, CanvasText 10%, transparent);
+  opacity: 1;
+}
+
+#status {
+  margin: 8px 8px 0;
+  font-size: 11.5px;
+  line-height: 1.35;
+  opacity: 0.65;
+  user-select: text;
+  flex-shrink: 0;
+}
 
 .bottom {
-  margin: 6px 6px 4px;
+  margin: 0 4px;
   display: flex;
   flex-direction: column;
   gap: 8px;
+  flex-shrink: 0;
 }
 .context-section {
   padding-top: 8px;
-  border-top: 1px solid color-mix(in srgb, CanvasText 22%, transparent);
+  border-top: 1px solid color-mix(in srgb, CanvasText 12%, transparent);
 }
 .section-label {
-  margin: 0 0 5px;
+  margin: 0 0 6px 2px;
   font-size: 11px;
   font-weight: 600;
-  opacity: 0.75;
+  opacity: 0.65;
 }
 .context-btn {
-  margin: 0;
-  padding: 6px 10px;
+  padding: 7px 10px;
   text-align: center;
   font-size: 12px;
   font-weight: 600;
-  border: 1px solid color-mix(in srgb, CanvasText 35%, transparent);
-  border-radius: 6px;
+  background: color-mix(in srgb, CanvasText 9%, transparent);
 }
-.context-btn:active {
-  background: color-mix(in srgb, CanvasText 14%, transparent);
+.context-btn:hover {
+  background: color-mix(in srgb, CanvasText 15%, transparent);
 }
+
 .autowork-section {
   padding-top: 8px;
-  border-top: 1px solid color-mix(in srgb, CanvasText 14%, transparent);
+  border-top: 1px solid color-mix(in srgb, CanvasText 12%, transparent);
 }
 .toggle {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  padding: 0 2px;
   cursor: pointer;
   font-size: 13px;
   font-weight: 600;
@@ -81,7 +193,7 @@ button[aria-current="true"] { border-color: color-mix(in srgb, CanvasText 35%, t
   width: 34px;
   height: 18px;
   border-radius: 999px;
-  background: color-mix(in srgb, CanvasText 20%, transparent);
+  background: color-mix(in srgb, CanvasText 18%, transparent);
   transition: background 0.15s ease;
   flex-shrink: 0;
 }
@@ -97,25 +209,25 @@ button[aria-current="true"] { border-color: color-mix(in srgb, CanvasText 35%, t
   transition: transform 0.15s ease;
 }
 .toggle input:checked + .switch {
-  background: color-mix(in srgb, CanvasText 45%, transparent);
+  background: color-mix(in srgb, CanvasText 42%, transparent);
 }
 .toggle input:checked + .switch::after {
   transform: translateX(16px);
 }
 .tos-warning {
-  margin: 5px 0 0;
+  margin: 6px 2px 0;
   font-size: 10px;
-  line-height: 1.28;
-  color: CanvasText;
-  opacity: 0.65;
+  line-height: 1.3;
+  opacity: 0.58;
 }
+
 .speed-box {
-  margin-top: 9px;
+  margin-top: 8px;
   padding-top: 8px;
-  border-top: 1px solid color-mix(in srgb, CanvasText 14%, transparent);
+  border-top: 1px solid color-mix(in srgb, CanvasText 12%, transparent);
 }
 .slider-caption {
-  margin-bottom: 5px;
+  margin: 0 2px 5px;
   font-size: 10px;
   letter-spacing: 0.04em;
   opacity: 0.5;
@@ -123,10 +235,10 @@ button[aria-current="true"] { border-color: color-mix(in srgb, CanvasText 35%, t
 .slider-grid {
   display: grid;
   grid-template-columns: 1fr 1fr 1fr;
+  padding: 0 2px;
   font-size: 11px;
 }
 .slider-grid span {
-  color: CanvasText;
   opacity: 0.45;
   font-weight: 400;
   transition: opacity 0.12s ease;
@@ -144,10 +256,9 @@ input[type="range"] {
   appearance: none;
   display: block;
   width: 100%;
-  box-sizing: border-box;
   height: 3px;
   margin: 7px 0;
-  background: color-mix(in srgb, CanvasText 30%, transparent);
+  background: color-mix(in srgb, CanvasText 25%, transparent);
   border-radius: 2px;
   outline: none;
   cursor: pointer;
@@ -158,7 +269,27 @@ input[type="range"]::-webkit-slider-thumb {
   width: 11px;
   height: 13px;
   border-radius: 2px;
-  background: Canvas;
-  border: 1.5px solid CanvasText;
+  background: CanvasText;
+  border: none;
   cursor: pointer;
+}
+
+.nav-bar {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 4px;
+  padding-top: 8px;
+  border-top: 1px solid color-mix(in srgb, CanvasText 12%, transparent);
+  flex-shrink: 0;
+}
+.nav-bar button {
+  padding: 6px 0;
+  text-align: center;
+  font-size: 14px;
+  background: color-mix(in srgb, CanvasText 5%, transparent);
+  opacity: 0.78;
+}
+.nav-bar button:hover {
+  background: color-mix(in srgb, CanvasText 12%, transparent);
+  opacity: 1;
 }

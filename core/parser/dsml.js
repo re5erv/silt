@@ -1,12 +1,12 @@
 'use strict';
 /**
  * @module parser/dsml
- * Extracts DeepSeek native DSML tool calls (<｜DSML｜ invoke ...>) as a fallback
+ * Extracts DeepSeek native DSML tool calls (<｜DSML｜invoke ...>) as a fallback
  * when the model slips out of JSON mode in long conversations.
  */
 
-const INVOKE_RE = /<[|｜]DSML[|｜]\s*invoke\s+name=["']([^"']+)["']\s*>([\s\S]*?)<\/[|｜]DSML[|｜]\s*invoke\s*>/g;
-const PARAM_RE = /<[|｜]DSML[|｜]\s*parameter\s+name=["']([^"']+)["'](?:\s+string=["'](true|false)["'])?\s*>([\s\S]*?)<\/[|｜]DSML[|｜]\s*parameter\s*>/g;
+const INVOKE_RE = /<\s*[|｜\s]*dsml[|｜\s]*invoke\s+name\s*=\s*["']([^"']+)["'][^>]*>([\s\S]*?)<\/\s*[|｜\s]*dsml[|｜\s]*invoke\s*>/gi;
+const PARAM_RE = /<\s*[|｜\s]*dsml[|｜\s]*parameter\s+name\s*=\s*["']([^"']+)["'](?:\s+string\s*=\s*["'](true|false)["'])?[^>]*>([\s\S]*?)<\/\s*[|｜\s]*dsml[|｜\s]*parameter\s*>/gi;
 
 /**
  * Coerces a DSML parameter value according to its string attribute.
@@ -15,11 +15,11 @@ const PARAM_RE = /<[|｜]DSML[|｜]\s*parameter\s+name=["']([^"']+)["'](?:\s+str
  * @returns {unknown}
  */
 function parseParamValue(raw, isString) {
-  if (isString === 'false') {
+  if (isString && isString.toLowerCase() === 'false') {
     const trimmed = raw.trim();
     try { return JSON.parse(trimmed); } catch (_err) { return trimmed; }
   }
-  return raw;
+  return raw.replace(/^\r?\n/, '').replace(/\r?\n$/, '');
 }
 
 /**

@@ -1,8 +1,8 @@
 'use strict';
 /**
  * @module adapters
- * One adapter per AI site: only selectors and timings, no logic. The reader in the page (electron/page-preload)
- * is the same for every site; a new site needs a new adapter file here and an entry in config/ais.json.
+ * One adapter per AI site plus a generic fallback adapter for custom user-added URLs
+ * so core/layout can auto-detect selectors on any new chat site.
  */
 const deepseek = require('./deepseek');
 const qwen = require('./qwen');
@@ -14,7 +14,7 @@ const LISTS = ['editor', 'send'];
 /**
  * Completes an adapter with defaults and rejects a broken one.
  * @param {object} raw
- * @returns {{id: string, editor: string[], send: string[], replies: string, stopIcon: string|null, stopButton: string|null, exclude: string|null, pollMs: number, settleMs: number, sendWaitMs: number}}
+ * @returns {object}
  */
 function defineAdapter(raw) {
   const a = { ...DEFAULTS, ...raw };
@@ -29,13 +29,35 @@ function defineAdapter(raw) {
 
 const ADAPTERS = new Map([deepseek, qwen, kimi].map((raw) => [raw.id, defineAdapter(raw)]));
 
+const GENERIC_BASE = defineAdapter({
+  id: 'generic',
+  editor: ['textarea', '[contenteditable="true"]'],
+  send: ['button[type="submit"]', 'button'],
+  replies: '[class*="message"], [class*="markdown"], article',
+});
+
 /**
- * Finds the adapter of an AI.
- * @param {string} id The AI id from config/ais.json.
- * @returns {object|null} null when SILT cannot read this site yet.
+ * Finds the built-in adapter by exact id.
+ * @param {string} id
+ * @returns {object|null}
  */
 function getAdapter(id) {
   return ADAPTERS.get(id) || null;
 }
 
-module.exports = { getAdapter, defineAdapter };
+/**
+ * Resolves the best base adapter for a user tab by its id or URL hostname.
+ * @param {{id: string, url?: string}} tab
+ * @returns {object}
+ */
+function getAdapterForTab(tab) {
+  if (!tab) return GENERIC_BASE;
+  if (ADAPTERS.has(tab.id)) return ADAPTERS.get(tab.id);
+  const host = String(tab.url || '').toLowerCase();
+  if (host.includes('deepseek')) return { ...ADAPTERS.get('deepseek'), id: tab.id };
+  if (host.includes('qwen')) return { ...ADAPTERS.get('qwen'), id: tab.id };
+  if (host.includes('kimi') || host.includes('moonshot')) return { ...ADAPTERS.get('kimi'), id: tab.id };
+  return { ...GENERIC_BASE, id: tab.id };
+}
+
+module.exports = { getAdapter, getAdapterForTab, defineAdapter };

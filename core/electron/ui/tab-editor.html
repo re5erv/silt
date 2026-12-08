@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'">
+  <title>Tab Editor</title>
+  <link rel="stylesheet" href="tab-editor.css">
+</head>
+<body>
+  <div class="card">
+    <h1 id="heading">New AI Tab</h1>
+    <p class="hint">Each tab has its own isolated login session and cookies.</p>
+    <label for="tab-name">Name</label>
+    <input id="tab-name" type="text" placeholder="e.g. DeepSeek Work" maxlength="40" autocomplete="off">
+    <label for="tab-url">Site</label>
+    <input id="tab-url" type="text" placeholder="e.g. https://deepseek.com" autocomplete="off">
+    <div id="error" class="error"></div>
+    <div class="actions">
+      <button id="btn-save" type="button" class="primary">Create</button>
+      <button id="btn-cancel" type="button">Cancel</button>
+      <button id="btn-delete" type="button" class="danger hidden">Delete tab</button>
+    </div>
+  </div>
+  <script src="tab-editor.js"></script>
+</body>
+</html>

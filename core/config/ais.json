@@ -2,27 +2,33 @@
   {
     "id": "deepseek",
     "name": "DeepSeek",
-    "url": "https://deepseek.com",
+    "url": "https://chat.deepseek.com",
     "hosts": [
+      "chat.deepseek.com",
       "deepseek.com"
     ]
   },
   {
     "id": "qwen",
     "name": "Qwen",
-    "url": "https://qwen.ai",
+    "url": "https://chat.qwen.ai",
     "hosts": [
-      "qwen.ai"
+      "chat.qwen.ai",
+      "qwen.ai",
+      "aliyuncs.com"
     ]
   },
-  {
+    {
     "id": "kimi",
     "name": "Kimi",
     "url": "https://kimi.ai",
     "hosts": [
       "kimi.ai",
       "kimi.com",
-      "moonshot.cn"
+      "moonshot.ai",
+      "moonshot.cn",
+      "accounts.google.com"
     ]
   }
+
 ]

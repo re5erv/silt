@@ -1,0 +1,99 @@
+{
+  "version": 1,
+  "cacheTtlMs": 604800000,
+  "minConfidence": 0.5,
+  "requiredRoles": [
+    "input",
+    "send",
+    "reply"
+  ],
+  "optionalRoles": [
+    "stop"
+  ],
+  "isolatedWorldId": 1042,
+  "scoutTimeoutMs": 8000,
+  "maxScanNodes": 6000,
+  "maxSelectorDepth": 5,
+  "buttonSizePx": [
+    18,
+    80
+  ],
+  "stableAttrs": [
+    "data-testid",
+    "data-test",
+    "data-qa",
+    "data-role",
+    "data-message-author-role",
+    "aria-label",
+    "role",
+    "name",
+    "type",
+    "placeholder"
+  ],
+  "groupAttrs": [
+    "data-testid",
+    "data-test",
+    "data-qa",
+    "data-role",
+    "data-message-author-role",
+    "role"
+  ],
+  "hints": {
+    "input": [
+      "message",
+      "ask",
+      "type",
+      "prompt",
+      "chat",
+      "сообщ",
+      "спрос",
+      "введ",
+      "напиш",
+      "输入",
+      "发消息",
+      "问"
+    ],
+    "send": [
+      "send",
+      "submit",
+      "отправ",
+      "发送",
+      "送信"
+    ],
+    "stop": [
+      "stop",
+      "cancel",
+      "interrupt",
+      "останов",
+      "стоп",
+      "прерв",
+      "停止",
+      "中断"
+    ],
+    "avoid": [
+      "attach",
+      "upload",
+      "file",
+      "search",
+      "voice",
+      "mic",
+      "think",
+      "web",
+      "прикреп",
+      "загруз",
+      "поиск",
+      "микроф",
+      "文件",
+      "上传",
+      "附件",
+      "搜索",
+      "深度"
+    ]
+  },
+  "symptoms": {
+    "input": "Messages cannot be inserted into the chat box.",
+    "send": "Messages cannot be sent.",
+    "reply": "The AI's replies cannot be read.",
+    "stop": "The end of generation cannot be detected."
+  }
+}

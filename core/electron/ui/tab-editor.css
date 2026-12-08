@@ -1,0 +1,32 @@
+* { box-sizing: border-box; }
+html, body {
+  margin: 0; padding: 0; height: 100%;
+  background: #141517; color: #e4e6eb;
+  font: 14px/1.5 system-ui, -apple-system, Segoe UI, sans-serif;
+  display: flex; align-items: center; justify-content: center;
+}
+.card {
+  width: 100%; max-width: 440px; padding: 28px;
+  background: #1b1d21; border: 1px solid #2b2e36; border-radius: 12px;
+}
+h1 { margin: 0 0 6px; font-size: 20px; font-weight: 650; }
+.hint { margin: 0 0 20px; font-size: 13px; color: #8b93a1; }
+label { display: block; margin: 14px 0 6px; font-size: 13px; color: #b6bcc8; font-weight: 500; }
+input {
+  width: 100%; padding: 10px 12px; border-radius: 8px;
+  border: 1px solid #323640; background: #121316; color: #f0f2f5;
+  font-size: 14px; outline: none;
+}
+input:focus { border-color: #6b8afd; }
+.error { min-height: 20px; margin-top: 10px; font-size: 12.5px; color: #ff7b72; }
+.actions { display: flex; gap: 10px; margin-top: 18px; align-items: center; }
+button {
+  padding: 9px 16px; border-radius: 8px; border: 1px solid #323640;
+  background: #23262d; color: #e4e6eb; font-size: 13.5px; font-weight: 600; cursor: pointer;
+}
+button:hover { background: #2c3039; }
+button.primary { background: #e4e6eb; color: #141517; border-color: #e4e6eb; }
+button.primary:hover { background: #ffffff; }
+button.danger { margin-left: auto; background: rgba(248, 81, 73, 0.14); border-color: rgba(248, 81, 73, 0.45); color: #ff7b72; }
+button.danger:hover { background: rgba(248, 81, 73, 0.24); }
+.hidden { display: none; }

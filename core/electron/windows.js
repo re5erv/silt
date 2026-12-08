@@ -1,20 +1,19 @@
 'use strict';
 /**
  * @module electron/windows
- * The only UI of SILT: a narrow list of AIs on the left and the chat of the selected AI next to it.
- * Each AI is a WebContentsView with its own persistent session partition, created when it is first selected.
- * The Electron classes are passed in, so this module can be tested without Electron.
+ * The UI of SILT: a scrollable list of user-defined AI tabs on the left and either the selected AI chat
+ * or the full-pane tab editor next to it. Each tab gets its own persistent session partition.
  */
 const { isAllowedNavigation, isSafeExternal } = require('./navigation');
 const { watchNetworkErrors } = require('./netlog');
-
+const { loginViaExternalBrowser } = require('./browser-auth');
 const SIDEBAR_WIDTH = 190;
 const MODAL_WIDTH = 460;
 const MODAL_HEIGHT = 265;
 const SECURE_PREFERENCES = { contextIsolation: true, nodeIntegration: false, sandbox: true };
 
 const STARTER_CONTEXT = [
-  'You are connected to SILT (https://github.com/re5erv/silt), an open-source local project-folder bridge.',
+  'You are connected to SILT (https://github.com), an open-source local project-folder bridge.',
   'When you want to inspect, edit or test files in the project folder, output one or more valid JSON objects inside ```json fences using this exact shape:',
   '{"tool":"<name>","arguments":{...}}',
   '',
@@ -26,34 +25,24 @@ const STARTER_CONTEXT = [
   '- snapshot: {"label": "before-edit"}',
   '- rollback: {}',
   '',
-  'Rules: keep write_file chunks under ~3000 chars (use "append": true for longer files), never put prose inside ```json blocks, never output XML/DSML tags, and wait for the command results before continuing.',
+  'Rules:',
+  '- If outputting multiple commands in one ```json block, wrap them in a JSON array [{...}, {...}] (or put each command in its own ```json block).',
+  '- Batch multiple write_file calls in a single reply whenever creating or updating several files.',
+  '- NEVER call list_files, read_file, or node --check to verify a file you just wrote: write_file already checks .js/.json syntax automatically.',
+  '- Keep write_file chunks under ~3000 chars (use "append": true for longer files).',
+  '- Shell commands run in Windows cmd.exe (do not use bash loops or mkdir -p).',
+  '- Never put prose inside ```json blocks, never output XML/DSML tags, and wait for the command results before continuing.',
   '',
   'Task: ',
 ].join('\n');
 
 /**
- * @typedef {object} WindowManager
- * @property {(id: string) => boolean} select Shows the chat of an AI; false for an unknown id.
- * @property {() => string|null} getActiveId
- * @property {() => unknown} getWindow
- * @property {(text: string) => void} setStatus Shows a short status line in the sidebar.
- * @property {() => boolean} getAutoSend
- * @property {(command: string) => Promise<boolean>} askCommandApproval
+ * Creates the main window with the sidebar and tab editor.
+ * @param {object} deps
  */
-
-/**
- * Creates the main window with the sidebar.
- * @param {{electron: {BaseWindow: Function, WebContentsView: Function, ipcMain: object, shell: object},
- *          ais: {id: string, name: string, url: string, hosts: string[]}[], logger: import('../logger').Logger,
- *          sidebarPreload: string, sidebarHtml: string, pagePreload: string,
- *          approvalPreload?: string, approvalHtml?: string,
- *          onSpeedChange?: (mode: number) => void,
- *          bridge: {register: (contents: object, aiId: string) => void, setAutoSend?: (enabled: boolean) => void, send?: Function}}} deps
- * @returns {WindowManager}
- */
-function createWindowManager({ electron, ais, logger, iconPath, sidebarPreload, sidebarHtml, pagePreload, approvalPreload, approvalHtml, onSpeedChange, bridge }) {
+function createWindowManager({ electron, ais, tabStore, runtimeDir, logger, iconPath, sidebarPreload, sidebarHtml, pagePreload, approvalPreload, approvalHtml, tabEditorPreload, tabEditorHtml, onSpeedChange, onViewReady, bridge }) {
   const { BaseWindow, WebContentsView, ipcMain, shell } = electron;
-  const win = new BaseWindow({ width: 1280, height: 860, title: 'SILT' });
+  const win = new BaseWindow({ width: 1280, height: 860, title: 'SILT', ...(iconPath ? { icon: iconPath } : {}) });
   if (typeof win.removeMenu === 'function') win.removeMenu();
   const sidebar = new WebContentsView({ webPreferences: { ...SECURE_PREFERENCES, preload: sidebarPreload } });
   const views = new Map();
@@ -64,6 +53,11 @@ function createWindowManager({ electron, ais, logger, iconPath, sidebarPreload, 
   let approvalView = null;
   let pendingApproval = null;
   let currentCommand = '';
+  let editorView = null;
+  let editorPayload = null;
+
+  const getTabs = () => (tabStore ? tabStore.list() : ais);
+  const publicTabs = () => getTabs().map(({ id, name }) => ({ id, name }));
 
   const openExternal = (url) => {
     if (!isSafeExternal(url)) { logger.warn(`blocked a non-https link: ${url.slice(0, 120)}`); return; }
@@ -87,11 +81,12 @@ function createWindowManager({ electron, ais, logger, iconPath, sidebarPreload, 
     contents.on('will-redirect', guard);
   }
 
-
   function layout() {
     const { width, height } = win.getContentBounds();
+    const pane = { x: SIDEBAR_WIDTH, y: 0, width: Math.max(0, width - SIDEBAR_WIDTH), height };
     sidebar.setBounds({ x: 0, y: 0, width: SIDEBAR_WIDTH, height });
-    for (const view of views.values()) view.setBounds({ x: SIDEBAR_WIDTH, y: 0, width: Math.max(0, width - SIDEBAR_WIDTH), height });
+    for (const view of views.values()) view.setBounds(pane);
+    if (editorView) editorView.setBounds(pane);
     if (approvalView) {
       const mw = Math.min(MODAL_WIDTH, Math.max(280, width - 40));
       const mh = Math.min(MODAL_HEIGHT, Math.max(200, height - 40));
@@ -105,6 +100,22 @@ function createWindowManager({ electron, ais, logger, iconPath, sidebarPreload, 
     win.contentView.addChildView(approvalView);
   }
 
+  function hideEditor() {
+    editorPayload = null;
+    if (editorView) editorView.setVisible(false);
+  }
+
+  function openEditor(payload) {
+    if (!editorView) return;
+    editorPayload = payload;
+    for (const view of views.values()) view.setVisible(false);
+    layout();
+    editorView.setVisible(true);
+    editorView.webContents.send('silt:tab-editor-data', payload);
+    editorView.webContents.focus();
+    bringApprovalToFront();
+  }
+
   function viewFor(ai) {
     let view = views.get(ai.id);
     if (view) return view;
@@ -112,6 +123,22 @@ function createWindowManager({ electron, ais, logger, iconPath, sidebarPreload, 
     bridge.register(view.webContents, ai.id);
     lockNavigation(view.webContents, ai.hosts);
     watchNetworkErrors(view.webContents.session, logger);
+    if (typeof view.webContents.on === 'function') {
+      view.webContents.on('before-input-event', (_event, input) => {
+        if (input.type !== 'keyDown') return;
+        const devKey = input.key === 'F12' || ((input.control || input.meta) && input.shift && input.key.toLowerCase() === 'i');
+        if (devKey && typeof view.webContents.openDevTools === 'function') view.webContents.openDevTools({ mode: 'detach' });
+        if ((input.control || input.meta) && !input.shift && input.key.toLowerCase() === 'r') view.webContents.reload();
+      });
+      view.webContents.on('did-finish-load', () => {
+        if (typeof onViewReady !== 'function') return;
+        setTimeout(() => {
+          if (typeof view.webContents.isDestroyed !== 'function' || !view.webContents.isDestroyed()) {
+            onViewReady(ai, view.webContents);
+          }
+        }, 2500);
+      });
+    }
     win.contentView.addChildView(view);
     views.set(ai.id, view);
     bringApprovalToFront();
@@ -119,9 +146,18 @@ function createWindowManager({ electron, ais, logger, iconPath, sidebarPreload, 
     return view;
   }
 
+  function destroyView(id) {
+    const view = views.get(id);
+    if (!view) return;
+    views.delete(id);
+    win.contentView.removeChildView(view);
+    if (view.webContents && typeof view.webContents.close === 'function') view.webContents.close();
+  }
+
   function select(id) {
-    const ai = ais.find((a) => a.id === id);
+    const ai = getTabs().find((a) => a.id === id);
     if (!ai) { logger.warn(`unknown AI id "${id}"`); return false; }
+    hideEditor();
     const activeView = viewFor(ai);
     for (const [viewId, view] of views) view.setVisible(viewId === id);
     activeId = id;
@@ -131,6 +167,10 @@ function createWindowManager({ electron, ais, logger, iconPath, sidebarPreload, 
     }
     sidebar.webContents.send('silt:active', id);
     return true;
+  }
+
+  function notifyTabs() {
+    sidebar.webContents.send('silt:tabs-updated', publicTabs(), activeId);
   }
 
   function setAutoSend(enabled) {
@@ -147,13 +187,21 @@ function createWindowManager({ electron, ais, logger, iconPath, sidebarPreload, 
     sidebar.webContents.send('silt:speed', speedMode);
   }
 
-  function initApprovalView() {
-    if (approvalView || !approvalPreload || !approvalHtml) return;
-    approvalView = new WebContentsView({ webPreferences: { ...SECURE_PREFERENCES, preload: approvalPreload } });
-    lockNavigation(approvalView.webContents, null);
-    approvalView.setVisible(false);
-    win.contentView.addChildView(approvalView);
-    approvalView.webContents.loadFile(approvalHtml).catch((err) => logger.error('cannot load approval modal', err));
+  function initExtraViews() {
+    if (!approvalView && approvalPreload && approvalHtml) {
+      approvalView = new WebContentsView({ webPreferences: { ...SECURE_PREFERENCES, preload: approvalPreload } });
+      lockNavigation(approvalView.webContents, null);
+      approvalView.setVisible(false);
+      win.contentView.addChildView(approvalView);
+      approvalView.webContents.loadFile(approvalHtml).catch((err) => logger.error('cannot load approval modal', err));
+    }
+    if (!editorView && tabEditorPreload && tabEditorHtml) {
+      editorView = new WebContentsView({ webPreferences: { ...SECURE_PREFERENCES, preload: tabEditorPreload } });
+      lockNavigation(editorView.webContents, null);
+      editorView.setVisible(false);
+      win.contentView.addChildView(editorView);
+      editorView.webContents.loadFile(tabEditorHtml).catch((err) => logger.error('cannot load tab editor', err));
+    }
   }
 
   function askCommandApproval(command) {
@@ -180,14 +228,101 @@ function createWindowManager({ electron, ais, logger, iconPath, sidebarPreload, 
   }
 
   const setStatus = (text) => { status = String(text).slice(0, 200); sidebar.webContents.send('silt:status', status); };
-
-  const fromSidebar = (event) => event.sender === sidebar.webContents;
+    const fromSidebar = (event) => event.sender === sidebar.webContents;
   const fromApproval = (event) => approvalView && event.sender === approvalView.webContents;
-  ipcMain.handle('silt:state', (event) => (fromSidebar(event) ? { ais: ais.map(({ id, name }) => ({ id, name })), active: activeId, status } : null));
+  const fromEditor = (event) => editorView && event.sender === editorView.webContents;
+
+  ipcMain.handle('silt:state', (event) => (fromSidebar(event) ? { ais: publicTabs(), active: activeId, status } : null));
   ipcMain.handle('silt:autosend-state', (event) => (fromSidebar(event) ? autoSend : null));
   ipcMain.handle('silt:speed-state', (event) => (fromSidebar(event) ? speedMode : null));
   ipcMain.handle('silt:approval-current', (event) => (fromApproval(event) ? currentCommand : ''));
+  ipcMain.handle('silt:tab-editor-current', (event) => (fromEditor(event) ? editorPayload : null));
+
   ipcMain.on('silt:select', (event, id) => { if (fromSidebar(event) && typeof id === 'string') select(id); });
+  ipcMain.on('silt:nav', (event, action) => {
+    if (!fromSidebar(event) || !activeId) return;
+    const view = views.get(activeId);
+    const wc = view && view.webContents;
+    if (!wc) return;
+    if (action === 'back') {
+      if (wc.navigationHistory && wc.navigationHistory.canGoBack()) wc.navigationHistory.goBack();
+      else if (typeof wc.canGoBack === 'function' && wc.canGoBack()) wc.goBack();
+    } else if (action === 'forward') {
+      if (wc.navigationHistory && wc.navigationHistory.canGoForward()) wc.navigationHistory.goForward();
+      else if (typeof wc.canGoForward === 'function' && wc.canGoForward()) wc.goForward();
+    } else if (action === 'reload' && typeof wc.reload === 'function') {
+      wc.reload();
+    } else if (action === 'home') {
+      const ai = getTabs().find((a) => a.id === activeId);
+      if (ai && typeof wc.loadURL === 'function') wc.loadURL(ai.url).catch((err) => logger.error(`cannot load ${ai.url}`, err));
+    }
+  });
+  ipcMain.on('silt:browser-login', async (event) => {
+    if (!fromSidebar(event) || !activeId) return;
+    const ai = getTabs().find((a) => a.id === activeId);
+    const view = views.get(activeId);
+    if (!ai || !view || !view.webContents) return;
+    const res = await loginViaExternalBrowser({
+      url: ai.url,
+      hosts: ai.hosts,
+      targetSession: view.webContents.session,
+      profileDir: `${runtimeDir || '.silt'}/auth-browser-${ai.id}`,
+      onStatus: setStatus,
+      logger,
+    });
+    if (res.ok) {
+      setStatus(`${ai.name}: logged in (${res.count} cookies)`);
+      view.webContents.loadURL(ai.url).catch((err) => logger.error(`cannot load ${ai.url}`, err));
+    } else {
+      setStatus(`${ai.name}: ${res.error}`);
+    }
+  });
+
+  ipcMain.on('silt:open-tab-editor', (event, req) => {
+    if (!fromSidebar(event) || !req) return;
+    if (req.mode === 'edit') {
+      const tab = getTabs().find((t) => t.id === req.id);
+      if (tab) openEditor({ mode: 'edit', tab: { id: tab.id, name: tab.name, url: tab.url } });
+    } else {
+      openEditor({ mode: 'create' });
+    }
+  });
+  ipcMain.on('silt:tab-editor-cancel', (event) => {
+    if (!fromEditor(event)) return;
+    hideEditor();
+    if (activeId) select(activeId);
+  });
+  ipcMain.handle('silt:tab-save', (event, data) => {
+    if (!fromEditor(event) || !tabStore || !data) return { ok: false, error: 'Unavailable' };
+    try {
+      if (data.id) {
+        const old = getTabs().find((t) => t.id === data.id);
+        const updated = tabStore.update(data.id, data);
+        if (old && old.url !== updated.url) destroyView(updated.id);
+        notifyTabs();
+        select(updated.id);
+      } else {
+        const created = tabStore.create(data);
+        notifyTabs();
+        select(created.id);
+      }
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: err.message };
+    }
+  });
+  ipcMain.handle('silt:tab-delete', (event, id) => {
+    if (!fromEditor(event) || !tabStore || typeof id !== 'string') return { ok: false };
+    destroyView(id);
+    tabStore.remove(id);
+    hideEditor();
+    const rest = getTabs();
+    if (activeId === id) activeId = rest[0] ? rest[0].id : null;
+    notifyTabs();
+    if (activeId) select(activeId);
+    return { ok: true };
+  });
+
   ipcMain.on('silt:autosend', (event, enabled) => { if (fromSidebar(event) && typeof enabled === 'boolean') setAutoSend(enabled); });
   ipcMain.on('silt:speed', (event, mode) => { if (fromSidebar(event)) setSpeedMode(mode); });
   ipcMain.on('silt:paste-context', async (event) => {
@@ -203,7 +338,7 @@ function createWindowManager({ electron, ais, logger, iconPath, sidebarPreload, 
   win.contentView.addChildView(sidebar);
   lockNavigation(sidebar.webContents, null);
   sidebar.webContents.loadFile(sidebarHtml).catch((err) => logger.error('cannot load the sidebar', err));
-  initApprovalView();
+  initExtraViews();
   win.on('focus', () => {
     const currentView = views.get(activeId);
     if (currentView && currentView.webContents && typeof currentView.webContents.focus === 'function') {
