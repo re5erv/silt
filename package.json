@@ -40,8 +40,7 @@
         { "target": "nsis", "arch": ["x64"] },
         { "target": "portable", "arch": ["x64"] }
       ],
-      "icon": "core/electron/ui/icon.png",
-      "signAndEditExecutable": false
+      "icon": "core/electron/ui/icon.ico"
     },
     "nsis": {
       "oneClick": false,
@@ -50,6 +49,8 @@
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "shortcutName": "SILT",
+      "installerIcon": "core/electron/ui/icon.ico",
+      "uninstallerIcon": "core/electron/ui/icon.ico",
       "artifactName": "SILT-Setup.exe"
     },
     "portable": {
