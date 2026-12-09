@@ -63,7 +63,8 @@ test('rules: only main.js and the preloads require electron', () => {
     'core/electron/sidebar-preload.js',
     'core/electron/page-preload.js',
     'core/electron/approval-preload.js',
-    'core/electron/tab-editor-preload.js'
+    'core/electron/tab-editor-preload.js',
+    'core/electron/updater.js'
   ];
   for (const f of coreJs) {
     const uses = /require\('electron'\)/.test(fs.readFileSync(f, 'utf8'));

@@ -1,17 +1,28 @@
 'use strict';
 /**
  * @module electron/updater
- * Checks GitHub Releases for a newer version of SILT, downloads SILT-Update.exe (or SILT-Setup.exe),
- * and swaps the running executable cleanly via a detached helper script on Windows.
+ * Checks GitHub Releases for a newer version of SILT using Electron's Chromium network stack,
+ * downloads SILT-Update.exe, and swaps the running executable cleanly via a detached helper script on Windows.
  */
 const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
+const electron = require('electron');
 
 const REPO = 're5erv/silt';
 
 /**
- * Compares two semver strings (e.g. "2.0.0" vs "2.1.0"). Returns true if remote > local.
+ * Returns Electron's net.fetch (respects Windows proxy/VPN) with global fetch fallback for unit tests.
+ * @returns {Function}
+ */
+function getFetch() {
+  return (electron && electron.net && typeof electron.net.fetch === 'function')
+    ? electron.net.fetch.bind(electron.net)
+    : global.fetch;
+}
+
+/**
+ * Compares two semver strings (e.g. "2.0.0" vs "2.5.0"). Returns true if remote > local.
  * @param {string} localVer
  * @param {string} remoteTag
  * @returns {boolean}
@@ -36,16 +47,29 @@ function isNewerVersion(localVer, remoteTag) {
  * @returns {Promise<{version: string, url: string, isPortable: boolean, notes: string}|null>}
  */
 async function fetchLatestRelease() {
-  const res = await fetch(`https://github.com{REPO}/releases/latest`, {
-    headers: { 'User-Agent': 'SILT-Updater', Accept: 'application/vnd.github+json' },
+  const doFetch = getFetch();
+
+  const res = await doFetch(`https://api.github.com/repos/re5erv/silt/releases/latest`, {
+    headers: { 
+      'User-Agent': 'SILT-Updater', 
+      Accept: 'application/vnd.github+json' 
+    },
   });
-  if (!res.ok) return null;
+  if (!res.ok) throw new Error(`GitHub API HTTP ${res.status}`);
   const data = await res.json();
   if (!data || !data.tag_name || !Array.isArray(data.assets)) return null;
-  const portable = data.assets.find((a) => typeof a.name === 'string' && /update.*\.exe$/i.test(a.name));
-  const setup = data.assets.find((a) => typeof a.name === 'string' && /\.exe$/i.test(a.name));
+  
+ 
+  const portable = data.assets.find((a) => 
+    typeof a.name === 'string' && /update.*\.exe$/i.test(a.name)
+  );
+
+  const setup = data.assets.find((a) => 
+    typeof a.name === 'string' && /\.exe$/i.test(a.name)
+  );
   const asset = portable || setup;
   if (!asset || !asset.browser_download_url) return null;
+  
   return {
     version: String(data.tag_name),
     url: String(asset.browser_download_url),
@@ -55,14 +79,15 @@ async function fetchLatestRelease() {
 }
 
 /**
- * Downloads a file from URL to destPath.
+ * Downloads a file from URL to destPath following GitHub CDN redirects.
  * @param {string} url
  * @param {string} destPath
  * @returns {Promise<void>}
  */
 async function downloadFile(url, destPath) {
-  const res = await fetch(url, { headers: { 'User-Agent': 'SILT-Updater' } });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const doFetch = getFetch();
+  const res = await doFetch(url, { headers: { 'User-Agent': 'SILT-Updater' } });
+  if (!res.ok) throw new Error(`Download HTTP ${res.status}`);
   const buf = Buffer.from(await res.arrayBuffer());
   fs.mkdirSync(path.dirname(destPath), { recursive: true });
   fs.writeFileSync(destPath, buf);
