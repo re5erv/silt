@@ -1,0 +1,15 @@
+{
+  "id": "godot-dev",
+  "name": "Godot 4 Dev",
+  "kind": "skill",
+  "summary": "Редактирование, валидация и запуск проектов Godot 4.x (.gd, .tscn, .tres, .gdextension)",
+  "description": "Tools and syntax rules for editing existing Godot 4.x projects (.gd, .tscn, .tres, .gdextension, project.godot)",
+  "prompt": "prompt.md",
+  "promptMode": "append",
+  "toolsMode": "extend",
+  "input": { "label": "Godot Project Folder", "defaultInput": "{documents}" },
+  "executor": { "label": "Godot.exe", "extensions": ["exe"] },
+  "ui": { "placement": "none" },
+  "quickActions": []
+}
+

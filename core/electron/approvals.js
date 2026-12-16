@@ -23,25 +23,27 @@ function isAutoAllowed(command, autoAllow) {
 /**
  * Creates the gate used by the MCP client before every tool call.
  * Uses the styled in-window modal when available, falling back to the native dialog.
- * @param {{dialog?: {showMessageBox: Function}, askUser?: (command: string) => Promise<boolean>, getWindow?: () => unknown, autoAllow: string[]}} deps
+ * @param {{dialog?: {showMessageBox: Function}, askUser?: (command: string) => Promise<boolean>, getWindow?: () => unknown, autoAllow: string[],
+ *          approvalNote?: (tool: string) => string|null}} deps approvalNote tells which plugin tools need a click (it returns the text to show).
  * @returns {(tool: string, args: Record<string, unknown>) => Promise<{allow: boolean, reason?: string}>}
  */
-function createGate({ dialog, askUser, getWindow, autoAllow }) {
+function createGate({ dialog, askUser, getWindow, autoAllow, approvalNote = () => null }) {
   return async function gate(tool, args) {
-    if (tool !== 'run_command') return { allow: true };
-    const command = String(args && args.command || '');
-    if (isAutoAllowed(command, autoAllow)) return { allow: true };
+    const note = tool === 'run_command' ? null : approvalNote(tool);
+    if (tool !== 'run_command' && !note) return { allow: true };
+    const command = note ? `Plugin tool: ${tool}\n${note}\n${JSON.stringify(args || {}).slice(0, 1000)}` : String(args && args.command || '');
+    if (!note && isAutoAllowed(command, autoAllow)) return { allow: true };
 
     if (typeof askUser === 'function') {
       const ok = await askUser(command.slice(0, 1500));
-      return ok ? { allow: true } : { allow: false, reason: 'The user denied this command.' };
+      return ok ? { allow: true } : { allow: false, reason: note ? 'The user denied this tool call.' : 'The user denied this command.' };
     }
 
     const { response } = await dialog.showMessageBox(getWindow && getWindow() || undefined, {
-      type: 'question', title: 'SILT: run a command?', message: 'The AI wants to run this command in the project folder:',
+      type: 'question', title: 'SILT: run a command?', message: note ? 'The AI wants to use a plugin tool that can run code:' : 'The AI wants to run this command in the project folder:',
       detail: command.slice(0, 1500), buttons: ['Allow once', 'Deny'], defaultId: 1, cancelId: 1, noLink: true,
     });
-    return response === 0 ? { allow: true } : { allow: false, reason: 'The user denied this command.' };
+    return response === 0 ? { allow: true } : { allow: false, reason: note ? 'The user denied this tool call.' : 'The user denied this command.' };
   };
 }
 

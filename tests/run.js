@@ -5,6 +5,6 @@
  */
 const { runAll } = require('./harness');
 
-for (const file of ['config', 'sandbox', 'snapshots', 'tools', 'protocol', 'parser', 'page', 'pipeline', 'process', 'electron', 'rules']) require(`./${file}.test.js`);
+for (const file of ['config', 'sandbox', 'snapshots', 'tools', 'protocol', 'parser', 'page', 'pipeline', 'process', 'electron', 'contours', 'plugins', 'skills', 'rules']) require(`./${file}.test.js`);
 
 runAll().then((failed) => process.exit(failed ? 1 : 0));

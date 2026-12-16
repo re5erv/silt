@@ -23,6 +23,7 @@ const SPEC = {
   'snapshots.autoBeforeChange': ['bool'], 'snapshots.autoWindowMs': ['int', 0, 86400000],
   'pacing.minIntervalMs': ['int', 0, 600000], 'pacing.maxPerHour': ['int', 1, 100000],
   'pipeline.maxResultChars': ['int', 500, 1000000], 'pipeline.ledgerSize': ['int', 10, 100000],
+  'plugins.toolTimeoutMs': ['int', 1000, 600000], 'plugins.maxPromptChars': ['int', 500, 200000], 'plugins.maxQuickActions': ['int', 1, 50],
   'logging.level': ['enum', 'debug', 'info', 'warn', 'error'],
 };
 

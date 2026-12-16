@@ -7,40 +7,43 @@
 const { isAllowedNavigation, isSafeExternal } = require('./navigation');
 const { watchNetworkErrors } = require('./netlog');
 const { loginViaExternalBrowser } = require('./browser-auth');
+const { registerPluginIpc } = require('./plugin-ipc');
 const SIDEBAR_WIDTH = 190;
 const MODAL_WIDTH = 460;
 const MODAL_HEIGHT = 265;
 const SECURE_PREFERENCES = { contextIsolation: true, nodeIntegration: false, sandbox: true };
 
 const STARTER_CONTEXT = [
-  'You are connected to SILT (https://github.com), an open-source local project-folder bridge.',
-  'When you want to inspect, edit or test files in the project folder, output one or more valid JSON objects inside ```json fences using this exact shape:',
+  'Hey! Can you help me build a project step by step? To make it easier for me to apply your changes locally without manual copy-pasting, please output your actions as valid JSON inside ```json blocks using this format:',
   '{"tool":"<name>","arguments":{...}}',
   '',
-  'Available tools:',
-  '- list_files: {"depth": 2}',
-  '- read_file: {"path": "file.js", "startLine": 1, "endLine": 200}',
-  '- write_file: {"path": "file.js", "content": "...", "append": false}',
-  '- run_command: {"command": "node --check file.js", "timeoutMs": 30000}',
-  '- snapshot: {"label": "before-edit"}',
-  '- rollback: {}',
+  'A few simple rules:',
+  '- If you want to run several actions at once, put them in a JSON array [{...}, {...}] or separate ```json blocks.',
+  "- Keep ```json blocks strictly valid JSON (no comments or extra text inside the block), and please don't use XML or <DSML> tags — plain JSON is much easier for me to work with.",
+  '- Wait for me to send you the output before moving to the next step.',
   '',
-  'Rules:',
-  '- If outputting multiple commands in one ```json block, wrap them in a JSON array [{...}, {...}] (or put each command in its own ```json block).',
-  '- Batch multiple write_file calls in a single reply whenever creating or updating several files.',
-  '- NEVER call list_files, read_file, or node --check to verify a file you just wrote: write_file already checks .js/.json syntax automatically.',
-  '- Keep write_file chunks under ~3000 chars (use "append": true for longer files).',
-  '- Shell commands run in Windows cmd.exe (do not use bash loops or mkdir -p).',
-  '- Never put prose inside ```json blocks, never output XML/DSML tags, and wait for the command results before continuing.',
+  'Here are the actions you can use:',
+  '- list_files: {"depth": 3}',
+  '- read_file: {"path": "file.js"}',
+  '- write_file: {"path": "file.js", "content": "..."} (for long files: first part with "more": true, middle parts with "append": true, "more": true, last part with "append": true)',
+  '- run_command: {"command": "node --check file.js"}',
+  '- snapshot: {"label": "before-changes"}',
+  '- rollback: {}',
+  '- plugin_list: {} (shows the active plugins and skills)',
+  '- plugin_info: {"id": "plugin-id"} (reads the instructions and tools of a skill; do this before using a skill)',
+  '- tool_list: {} (shows every tool that is available right now)',
+  '',
+  "Let's go step by step. Here is what I want to make:",
   '',
   'Task: ',
 ].join('\n');
 
+
 /**
  * Creates the main window with the sidebar and tab editor.
- * @param {object} deps
+ * @param {object} deps pluginService (optional) adds the mode switcher; without it the sidebar behaves as before.
  */
-function createWindowManager({ electron, ais, onForceHeal, tabStore, runtimeDir, logger, iconPath, sidebarPreload, sidebarHtml, pagePreload, approvalPreload, approvalHtml, tabEditorPreload, tabEditorHtml, onSpeedChange, onViewReady, bridge }) {
+function createWindowManager({ electron, ais, pluginService, onForceHeal, tabStore, runtimeDir, logger, iconPath, sidebarPreload, sidebarHtml, pagePreload, approvalPreload, approvalHtml, tabEditorPreload, tabEditorHtml, onSpeedChange, onViewReady, bridge }) {
   const { BaseWindow, WebContentsView, ipcMain, shell } = electron;
   const win = new BaseWindow({ width: 1280, height: 860, title: 'SILT', ...(iconPath ? { icon: iconPath } : {}) });
   if (typeof win.removeMenu === 'function') win.removeMenu();
@@ -346,9 +349,35 @@ function createWindowManager({ electron, ais, onForceHeal, tabStore, runtimeDir,
 
   ipcMain.on('silt:autosend', (event, enabled) => { if (fromSidebar(event) && typeof enabled === 'boolean') setAutoSend(enabled); });
   ipcMain.on('silt:speed', (event, mode) => { if (fromSidebar(event)) setSpeedMode(mode); });
+  function starterText() {
+    if (!pluginService) return STARTER_CONTEXT;
+    try { return pluginService.buildStarterPrompt(STARTER_CONTEXT); } catch (err) {
+      logger.error('cannot build the prompt of the active mode, using the default one', err);
+      return STARTER_CONTEXT;
+    }
+  }
+
+  const notifyPlugins = () => {
+    if (!pluginService) return;
+    const data = typeof pluginService.refresh === 'function' ? pluginService.refresh() : pluginService.view();
+    sidebar.webContents.send('silt:plugins-updated', data);
+  };
+
+  if (pluginService) {
+    registerPluginIpc({
+      ipcMain, dialog: electron.dialog, getWindow: () => win, isSidebar: fromSidebar, service: pluginService, setStatus, logger,
+      sendText: (text) => (activeId ? bridge.send(activeId, text, { autoSend: false }) : Promise.resolve({ ok: false, error: 'no chat is open' })),
+      notify: notifyPlugins,
+    });
+  }
+
+
   ipcMain.on('silt:paste-context', async (event) => {
     if (!fromSidebar(event) || !activeId || typeof bridge.send !== 'function') return;
-    const res = await bridge.send(activeId, STARTER_CONTEXT, { autoSend: false });
+    let text = starterText();
+    const prefix = pluginService && typeof pluginService.getMessagePrefix === 'function' ? pluginService.getMessagePrefix() : '';
+    if (prefix) text = text.replace(/\n*Task:[ \t]*$/, `\n\n${prefix}Task: `);
+    const res = await bridge.send(activeId, text, { autoSend: false });
     if (res && res.ok) setStatus(`${activeId}: JSON context pasted`);
     else setStatus(`${activeId}: paste failed (${(res && res.error) || 'unknown'})`);
   });
@@ -369,7 +398,7 @@ function createWindowManager({ electron, ais, onForceHeal, tabStore, runtimeDir,
   win.on('resize', layout);
   layout();
 
-  return { select, getActiveId: () => activeId, getWindow: () => win, setStatus, getAutoSend: () => autoSend, askCommandApproval };
+  return { select, getActiveId: () => activeId, getWindow: () => win, setStatus, getAutoSend: () => autoSend, askCommandApproval, notifyPlugins };
 }
 
 module.exports = { createWindowManager, SIDEBAR_WIDTH };

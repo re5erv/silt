@@ -19,12 +19,15 @@ const WINDOWS_DEVICE = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
  */
 
 /**
- * Creates a sandbox for a folder. The folder is created when it does not exist.
+ * Creates a sandbox for a folder. The folder is created when it does not exist, unless create is false
+ * (used for read-only folders such as a plugin's lib/ or the user's input folder: those must already exist).
  * @param {string} rootDir
+ * @param {{create?: boolean}} [options]
  * @returns {Sandbox}
+ * @throws {Error} When create is false and the folder does not exist.
  */
-function createSandbox(rootDir) {
-  fs.mkdirSync(rootDir, { recursive: true });
+function createSandbox(rootDir, { create = true } = {}) {
+  if (create) fs.mkdirSync(rootDir, { recursive: true });
   const root = fs.realpathSync(rootDir);
 
   const inside = (abs) => { const rel = path.relative(root, abs); return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel)); };

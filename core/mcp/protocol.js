@@ -12,19 +12,22 @@ const CODES = { parse: -32700, invalidRequest: -32600, methodNotFound: -32601, i
 
 /**
  * Creates a handler for incoming protocol lines.
- * @param {{serverInfo: {name: string, version: string}, tools: import('./tools').ToolDefinition[], logger: import('../logger').Logger}} options
+ * @param {{serverInfo: {name: string, version: string}, tools: import('./tools').ToolDefinition[] | (() => import('./tools').ToolDefinition[]),
+ *          extensions?: Record<string, (params: any) => Promise<object>|object>, logger: import('../logger').Logger}} options
+ *   tools may be a function so the list can change at runtime (plugin switch); extensions are extra "silt/..." methods that only the host app calls.
  * @returns {(line: string) => Promise<string|null>} Resolves to the response line, or null when nothing must be sent.
  */
-function createProtocolHandler({ serverInfo, tools, logger }) {
-  const byName = new Map(tools.map((t) => [t.name, t]));
+function createProtocolHandler({ serverInfo, tools, extensions = {}, logger }) {
+  const getTools = typeof tools === 'function' ? tools : () => tools;
   const ok = (id, result) => ({ jsonrpc: '2.0', id, result });
   const fail = (id, code, message) => ({ jsonrpc: '2.0', id, error: { code, message } });
   const toolText = (text, isError) => ({ content: [{ type: 'text', text }], ...(isError ? { isError: true } : {}) });
 
   async function callTool(params) {
     if (!params || typeof params.name !== 'string') return { error: [CODES.invalidParams, 'tools/call needs a tool name'] };
-    const tool = byName.get(params.name);
-    if (!tool) return { error: [CODES.invalidParams, `unknown tool "${params.name}" (available: ${[...byName.keys()].join(', ')})`] };
+    const list = getTools();
+    const tool = list.find((t) => t.name === params.name);
+    if (!tool) return { error: [CODES.invalidParams, `unknown tool "${params.name}" (available: ${list.map((t) => t.name).join(', ')})`] };
     const checked = validateArgs(tool.inputSchema, params.arguments);
     if (!checked.ok) return { result: toolText(`${tool.name}: ${checked.error}`, true) };
     try {
@@ -45,13 +48,16 @@ function createProtocolHandler({ serverInfo, tools, logger }) {
       case 'ping':
         return notification ? null : ok(msg.id, {});
       case 'tools/list':
-        return ok(msg.id, { tools: tools.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })) });
+        return ok(msg.id, { tools: getTools().map(({ name, description, inputSchema }) => ({ name, description, inputSchema })) });
       case 'tools/call': {
         const r = await callTool(msg.params);
         if (notification) return null;
         return r.error ? fail(msg.id, r.error[0], r.error[1]) : ok(msg.id, r.result);
       }
       default:
+        if (!notification && Object.prototype.hasOwnProperty.call(extensions, msg.method)) {
+          try { return ok(msg.id, await extensions[msg.method](msg.params)); } catch (err) { return fail(msg.id, CODES.internal, err.message); }
+        }
         if (notification) return null;                        // notifications such as notifications/initialized need no answer
         return fail(msg.id, CODES.methodNotFound, `method "${msg.method}" is not supported`);
     }

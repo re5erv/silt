@@ -1,0 +1,41 @@
+{
+  "id": "image-maker",
+  "name": "Image Maker",
+  "kind": "skill",
+  "summary": "Generate SVG/XPM images and charts and convert them to PNG",
+  "description": "Programmatic image generator supporting SVG/XPM formats and automatic PNG conversion",
+  "promptMode": "append",
+  "toolsMode": "extend",
+  "input": {
+    "label": "Images Folder",
+    "defaultInput": "{documents}"
+  },
+  "switches": [
+    {
+      "id": "format",
+      "label": "Image Format",
+      "default": "svg",
+      "options": [
+        {
+          "id": "svg",
+          "label": "SVG",
+          "promptPrefix": "[image-maker] Output format: SVG. Generate valid SVG code and save it via create_svg."
+        },
+        {
+          "id": "xpm",
+          "label": "XPM",
+          "promptPrefix": "[image-maker] Output format: XPM (X PixMap). Generate XPM code and save it via create_xpm."
+        }
+      ]
+    },
+    {
+      "id": "autoPng",
+      "label": "Convert to PNG",
+      "default": true,
+      "promptPrefix": "[image-maker] Auto-conversion to PNG is enabled: always call convert_to_png after creating an SVG or XPM file."
+    }
+  ],
+  "ui": {
+    "placement": "none"
+  }
+}

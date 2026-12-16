@@ -25,7 +25,7 @@ function formatResults(results, feedback, maxChars) {
 
 /**
  * Creates the pipeline.
- * @param {{mcp: {call: Function}, tools: object[], ledger: {has: Function, add: Function}, pacer: {acquire: Function},
+ * @param {{mcp: {call: Function}, tools: object[] | (() => object[]), ledger: {has: Function, add: Function}, pacer: {acquire: Function},
  *          send: (aiId: string, text: string) => Promise<{ok: boolean, pastedOnly?: boolean, error?: string}>, logger: import('../logger').Logger,
  *          maxResultChars: number, status?: (text: string) => void, isAutoSend?: () => boolean}} deps
  * @returns {{handleReply: (reply: {aiId: string, path: string, index: number, text: string}) => Promise<void>}}
@@ -35,7 +35,7 @@ function createPipeline({ mcp, tools, ledger, pacer, send, logger, maxResultChar
     const key = [reply.aiId, reply.path, reply.index, crypto.createHash('sha1').update(reply.text).digest('hex').slice(0, 16)].join('|');
     if (ledger.has(key)) return;
     ledger.add(key);
-    const parsed = parseReply(reply.text, tools);
+    const parsed = parseReply(reply.text, typeof tools === 'function' ? tools() : tools);
     if (!parsed.commands.length && !parsed.problems.length) return;
     const names = parsed.commands.map((c) => c.tool).join(', ');
     logger.info(`${reply.aiId}: ${parsed.commands.length} command(s) [${names}], ${parsed.problems.length} problem(s), repairs: ${JSON.stringify(parsed.repaired)}`);

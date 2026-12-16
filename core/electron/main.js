@@ -19,6 +19,9 @@ const { createLayout } = require('../layout');
 const { createLayoutGuard } = require('../layout/adapter-bridge');
 const { attachQuirks } = require('../quirks');
 const { createAddonHost } = require('../addons/loader');
+const { createPluginLoader } = require('../plugins/loader');
+const { createPluginState } = require('../plugins/state');
+const { createPluginService } = require('../plugins/service');
 const { createPacer } = require('../humanizer/pacer');
 const { createLedger } = require('../pipeline/ledger');
 const { createPipeline } = require('../pipeline/turn');
@@ -33,6 +36,7 @@ const WORK_DIR = app.isPackaged
 
 let mcp = null;
 let windows = null;
+let pluginService = null;
 
 /**
  * Starts everything. Any failure is fatal and is shown to the user.
@@ -44,7 +48,8 @@ async function start() {
   const defaultAis = loadAIs();
   const paths = resolvePaths(WORK_DIR, config);
   const addonsDir = path.join(WORK_DIR, 'addons');
-  for (const dir of [paths.roof, paths.snapshots, paths.logs, paths.tmp, addonsDir]) fs.mkdirSync(dir, { recursive: true });
+  const pluginsDir = path.join(WORK_DIR, 'plugins');
+  for (const dir of [paths.roof, paths.snapshots, paths.logs, paths.tmp, addonsDir, pluginsDir]) fs.mkdirSync(dir, { recursive: true });
   const logger = createLogger('main', { file: path.join(paths.logs, 'silt.log'), level: config.logging.level, stderr: !app.isPackaged });
   logger.info(`SILT starting (project folder ${paths.roof})`);
 
@@ -60,10 +65,27 @@ async function start() {
     askUser: (cmd) => (windows ? windows.askCommandApproval(cmd) : Promise.resolve(false)),
     getWindow: () => (windows ? windows.getWindow() : null),
     autoAllow: config.commands.autoAllow,
+    approvalNote: (tool) => (pluginService ? pluginService.approvalNote(tool) : null),
   });
 
   mcp = createMcpClient({ serverPath: path.join(APP_DIR, 'core', 'mcp', 'server.js'), rootDir: WORK_DIR, requestTimeoutMs: config.mcp.requestTimeoutMs, logger, gate });
-  const tools = await mcp.start();
+  const startTools = await mcp.start();
+
+  const rawCall = mcp.call.bind(mcp);
+  mcp.call = async (name, args) => {
+    const res = await rawCall(name, args);
+    if (name === 'install_plugin' && res && !res.isError && windows && typeof windows.notifyPlugins === 'function') {
+      windows.notifyPlugins();
+    }
+    return res;
+  };
+
+  pluginService = createPluginService({
+    loader: createPluginLoader({ builtinDir: path.join(APP_DIR, 'core', 'plugins', 'builtin'), userDir: pluginsDir, documentsDir: app.getPath('documents'), limits: config.plugins, logger }),
+    state: createPluginState({ file: path.join(paths.runtime, 'plugins.json'), logger }),
+    mcp, roofDir: paths.roof, runtimeDir: paths.runtime, logger,
+  });
+  const tools = await pluginService.init(startTools);
   logger.info(`MCP server ready: ${tools.map((t) => t.name).join(', ')}`);
 
   let pipeline = null;
@@ -81,7 +103,7 @@ async function start() {
   });
   const bridge = createPageBridge({ ipcMain, getAdapter: layoutGuard.getAdapter, logger, onReply: (reply) => pipeline.handleReply(reply) });
   pipeline = createPipeline({
-    mcp, tools, logger, send: bridge.send, maxResultChars: config.pipeline.maxResultChars,
+    mcp, tools: pluginService.getTools, logger, send: bridge.send, maxResultChars: config.pipeline.maxResultChars,
     ledger: createLedger({ file: path.join(paths.runtime, 'ledger.json'), max: config.pipeline.ledgerSize, logger }),
     pacer,
     status: (text) => { if (windows) windows.setStatus(text); },
@@ -90,7 +112,7 @@ async function start() {
 
   const iconFile = path.join(__dirname, 'ui', 'icon.png');
   windows = createWindowManager({
-    electron, ais: tabStore.list(), tabStore, runtimeDir: paths.runtime, logger, bridge,
+    electron, ais: tabStore.list(), tabStore, runtimeDir: paths.runtime, logger, bridge, pluginService,
     iconPath: fs.existsSync(iconFile) ? iconFile : undefined,
     sidebarPreload: path.join(__dirname, 'sidebar-preload.js'),
     sidebarHtml: path.join(__dirname, 'ui', 'sidebar.html'),
@@ -110,11 +132,10 @@ async function start() {
     },
   });
 
-
   windows.getWindow().on('closed', () => app.quit());
   const initialTabs = tabStore.list();
   if (initialTabs[0]) windows.select(initialTabs[0].id);
-    setTimeout(() => {
+  setTimeout(() => {
     checkForUpdates({
       currentVersion: pkg.version,
       execPath: process.execPath,

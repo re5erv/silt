@@ -9,30 +9,35 @@ const { ToolError } = require('../errors');
 const { checkSyntax } = require('./check');
 
 /**
- * Creates the file tools.
- * @param {{sandbox: import('../sandbox').Sandbox, limits: object, snapshotsExclude: string[], autoSnapshot: import('../../snapshots/auto').AutoSnapshotter}} ctx
+ * Creates the file tools. With readOnly the write tool is left out and the others can be renamed,
+ * which is how read_input / list_input reuse this code for the user's input folder.
+ * @param {{sandbox: import('../sandbox').Sandbox, limits: object, snapshotsExclude: string[], autoSnapshot: import('../../snapshots/auto').AutoSnapshotter,
+ *          readOnly?: boolean, names?: {read: string, write: string, list: string}, label?: string}} ctx
  * @returns {import('./index').ToolDefinition[]}
  */
 function createFileTools(ctx) {
   const { sandbox, limits, autoSnapshot } = ctx;
   const skipDescent = new Set(ctx.snapshotsExclude);
+  const names = ctx.names || { read: 'read_file', write: 'write_file', list: 'list_files' };
+  const label = ctx.label || 'project folder';
+  const note = ctx.readOnly ? ' This folder is read-only.' : '';
 
   const readFile = {
-    name: 'read_file',
-    description: 'Read a text file from the project folder. Optional startLine/endLine (1-based, inclusive) read a part of a big file.',
+    name: names.read,
+    description: `Read a text file from the ${label}. Optional startLine/endLine (1-based, inclusive) read a part of a big file.${note}`,
     inputSchema: {
       type: 'object', additionalProperties: false, required: ['path'],
       properties: {
-        path: { type: 'string', description: 'Path relative to the project folder.' },
+        path: { type: 'string', description: `Path relative to the ${label}.` },
         startLine: { type: 'integer', minimum: 1 }, endLine: { type: 'integer', minimum: 1 },
       },
     },
     async handler(args) {
       const abs = sandbox.resolve(args.path);
       sandbox.assertNoSymlinkEscape(abs);
-      if (!fs.existsSync(abs)) throw new ToolError(`"${args.path}" does not exist. Use list_files to see what is there.`);
+      if (!fs.existsSync(abs)) throw new ToolError(`"${args.path}" does not exist. Use ${names.list} to see what is there.`);
       const st = fs.statSync(abs);
-      if (!st.isFile()) throw new ToolError(`"${args.path}" is a folder. Use list_files for folders.`);
+      if (!st.isFile()) throw new ToolError(`"${args.path}" is a folder. Use ${names.list} for folders.`);
       const fd = fs.openSync(abs, 'r');
       let buf;
       try {
@@ -53,7 +58,7 @@ function createFileTools(ctx) {
   };
 
   const writeFile = {
-    name: 'write_file',
+    name: names.write,
     description: 'Create or overwrite a text file in the project folder (folders are created). For a long file write the first part, then send further parts with append=true. A syntax check of .js and .json files is reported in the reply.',
     inputSchema: {
       type: 'object', additionalProperties: false, required: ['path', 'content'],
@@ -94,12 +99,12 @@ function createFileTools(ctx) {
   };
 
   const listFiles = {
-    name: 'list_files',
-    description: 'List files and folders of the project folder as a tree with file sizes.',
+    name: names.list,
+    description: `List files and folders of the ${label} as a tree with file sizes.${note}`,
     inputSchema: {
       type: 'object', additionalProperties: false, required: [],
       properties: {
-        dir: { type: 'string', description: 'Folder relative to the project folder (default: the root).' },
+        dir: { type: 'string', description: `Folder relative to the ${label} (default: the root).` },
         depth: { type: 'integer', minimum: 1, maximum: 8, description: 'How many levels to show (default 3).' },
       },
     },
@@ -107,7 +112,7 @@ function createFileTools(ctx) {
       const start = args.dir ? sandbox.resolve(args.dir) : sandbox.root;
       sandbox.assertNoSymlinkEscape(start);
       if (!fs.existsSync(start)) throw new ToolError(`"${args.dir}" does not exist.`);
-      if (!fs.statSync(start).isDirectory()) throw new ToolError(`"${args.dir}" is a file. Use read_file.`);
+      if (!fs.statSync(start).isDirectory()) throw new ToolError(`"${args.dir}" is a file. Use ${names.read}.`);
       const maxDepth = args.depth || 3;
       const lines = [];
       let truncated = false;
@@ -130,7 +135,7 @@ function createFileTools(ctx) {
     },
   };
 
-  return [readFile, writeFile, listFiles];
+  return ctx.readOnly ? [readFile, listFiles] : [readFile, writeFile, listFiles];
 }
 
 module.exports = { createFileTools };

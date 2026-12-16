@@ -13,6 +13,7 @@ const { createSnapshotTools } = require('./snapshots');
  * @property {string} description
  * @property {import('../schema').ObjectSchema} inputSchema
  * @property {(args: Record<string, unknown>) => Promise<string>|string} handler Returns the text for the AI or throws ToolError.
+ * @property {string} [approvalNote] Set by plugin tools that can run code: the app asks the user before each call and shows this text.
  */
 
 /**

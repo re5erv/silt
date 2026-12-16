@@ -9,9 +9,9 @@ const { createGate } = require('../core/electron/approvals');
 const SERVER = path.join(__dirname, '..', 'core', 'mcp', 'server.js');
 const silent = { debug() {}, info() {}, warn() {}, error() {} };
 const allowAll = async () => ({ allow: true });
-const EXPECTED = ['list_files', 'read_file', 'rollback', 'run_command', 'snapshot', 'write_file'];
+const EXPECTED = ['list_files', 'plugin_info', 'plugin_list', 'read_file', 'rollback', 'run_command', 'snapshot', 'tool_list', 'write_file'];
 
-test('process: the real MCP server starts, lists its six tools and works over stdio', async () => {
+test('process: the real MCP server starts, lists its nine base tools (six file/safety tools and three meta tools) and works over stdio', async () => {
   const root = tmpDir();
   const mcp = createMcpClient({ serverPath: SERVER, rootDir: root, requestTimeoutMs: 15000, logger: silent, gate: allowAll });
   try {
@@ -68,4 +68,26 @@ test('process: a missing SILT_ROOT makes the server exit with an error', async (
   const env = { ...process.env }; delete env.SILT_ROOT;
   const r = spawnSync(process.execPath, [SERVER], { env, encoding: 'utf8' });
   assert.strictEqual(r.status, 2); assert.match(r.stderr, /SILT_ROOT/);
+});
+test('process: the real MCP server switches plugins over stdio (plugin tool, read_input, copy_from_lib) and keeps the AI inside roof/', async () => {
+  const root = tmpDir(); const maps = path.join(tmpDir(), 'maps');
+  const put = (file, text) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
+  const dir = path.join(root, 'plugins', 'demo');
+  put(path.join(dir, 'plugin.json'), JSON.stringify({ id: 'demo', name: 'Demo', input: { label: 'Maps' } }));
+  put(path.join(dir, 'index.js'), "module.exports = { tools: { demo_ping: { description: 'Ping.', handler: (a, ctx) => ({ ok: true, result: 'pong ' + require('path').basename(ctx.inputDir) }) } } };");
+  put(path.join(dir, 'lib', 'tpl.txt'), 'TEMPLATE'); put(path.join(maps, 'm.txt'), 'MAP');
+  const mcp = createMcpClient({ serverPath: SERVER, rootDir: root, requestTimeoutMs: 15000, logger: silent, gate: allowAll });
+  try {
+    await mcp.start();
+    const r = await mcp.setPlugin({ id: 'demo', inputDir: maps });
+    assert.deepStrictEqual(r.tools.map((t) => t.name).sort(), ['copy_from_lib', 'demo_ping', 'list_files', 'list_input', 'plugin_info', 'plugin_list', 'read_file', 'read_input', 'rollback', 'run_command', 'snapshot', 'tool_list', 'write_file']);
+    assert.strictEqual((await mcp.call('demo_ping', {})).text, 'pong maps');
+    assert.strictEqual((await mcp.call('read_input', { path: 'm.txt' })).text, 'MAP');
+    assert.match((await mcp.call('copy_from_lib', { from: 'tpl.txt' })).text, /Copied 1 file/);
+    assert.strictEqual(fs.readFileSync(path.join(root, 'roof', 'tpl.txt'), 'utf8'), 'TEMPLATE');
+    assert.strictEqual((await mcp.call('read_input', { path: '../x' })).isError, true);
+    await assert.rejects(() => mcp.setPlugin({ id: 'ghost' }), /unknown plugin/);
+    assert.strictEqual((await mcp.call('demo_ping', {})).isError, false, 'a failed switch keeps the previous mode');
+    assert.deepStrictEqual((await mcp.setPlugin({ id: 'silt' })).tools.map((t) => t.name).sort(), EXPECTED);
+  } finally { mcp.stop(); }
 });
