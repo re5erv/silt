@@ -8,7 +8,12 @@
   const denyBtn = document.getElementById('deny');
   const allowBtn = document.getElementById('allow');
 
+  const titleEl = document.getElementById('title');
+  const hintEl = document.getElementById('hint');
   const show = (command) => {
+    const plugin = String(command || '').startsWith('Plugin tool:');          // a plugin tool, not a command in roof/
+    titleEl.textContent = plugin ? 'Allow this plugin tool?' : 'Run command in project folder?';
+    hintEl.textContent = plugin ? 'It can run code on your computer. Review before allowing:' : 'Target directory: roof/';
     cmdEl.textContent = command || '';
     denyBtn.focus();
   };

@@ -1,0 +1,12 @@
+{
+  "id": "silt",
+  "name": "SILT (Default)",
+  "kind": "preset",
+  "summary": "The standard SILT mode: the AI works in roof/ with the built-in tools",
+  "description": "The standard SILT mode: the AI works in roof/ with the built-in tools.",
+  "promptMode": "append",
+  "toolsMode": "extend",
+  "ui": {
+    "placement": "none"
+  }
+}

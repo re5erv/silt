@@ -10,6 +10,9 @@ const { spawn } = require('child_process');
  * @typedef {object} McpClient
  * @property {() => Promise<{name: string, description: string, inputSchema: object}[]>} start Starts the server, runs the handshake, returns the full tool list (the parser validates against it).
  * @property {(name: string, args?: Record<string, unknown>) => Promise<{text: string, isError: boolean}>} call
+ * @property {(selection: object) => Promise<{plugin: {id: string, name: string}, preset: {id: string, name: string}, skills: {id: string, name: string}[],
+ *   tools: {name: string, description: string, inputSchema: object, source: string, approvalNote?: string}[], inputs: Record<string, string|null>, problems: string[]}>} setPlugin
+ *   Changes the selection ({preset: {id, inputDir, executorPath, switches}, skills: [{id, ...}]}); the new tool list comes back.
  * @property {() => void} stop
  */
 
@@ -88,6 +91,10 @@ function createMcpClient({ serverPath, rootDir, requestTimeoutMs, logger, gate, 
     return { text: result.content.map((c) => c.text).join('\n'), isError: Boolean(result.isError) };
   }
 
+  async function setPlugin(selection) {
+    return request('silt/setPlugin', selection);
+  }
+
   function stop() {
     if (!child) return;
     child.stdin.end();
@@ -95,7 +102,7 @@ function createMcpClient({ serverPath, rootDir, requestTimeoutMs, logger, gate, 
     setTimeout(() => { if (!proc.killed && proc.exitCode === null) proc.kill(); }, 2000).unref();
   }
 
-  return { start, call, stop };
+  return { start, call, setPlugin, stop };
 }
 
 module.exports = { createMcpClient };

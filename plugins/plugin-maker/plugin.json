@@ -1,0 +1,14 @@
+{
+  "id": "plugin-maker",
+  "name": "Plugin Maker",
+  "kind": "skill",
+  "summary": "Create SILT plugins in roof/ and install them into plugins/",
+  "description": "Builds new SILT plugins in roof/ and installs them into plugins/",
+  "prompt": "prompt.md",
+  "promptMode": "append",
+  "toolsMode": "extend",
+  "ui": {
+    "placement": "none"
+  },
+  "quickActions": []
+}

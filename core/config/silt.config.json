@@ -23,5 +23,6 @@
   },
   "pacing": { "minIntervalMs": 4000, "jitterMs": 7000, "maxPerHour": 90 },
   "pipeline": { "maxResultChars": 6000, "ledgerSize": 500 },
+  "plugins": { "toolTimeoutMs": 60000, "maxPromptChars": 20000, "maxQuickActions": 12 },
   "logging": { "level": "info" }
 }

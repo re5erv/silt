@@ -10,7 +10,7 @@
  * @property {'object'} type
  * @property {Record<string, {type: 'string'|'integer'|'boolean', description?: string, minimum?: number, maximum?: number}>} properties
  * @property {string[]} [required]
- * @property {false} additionalProperties
+ * @property {boolean} additionalProperties false for SILT's own tools; true only for plugin tools that declare no schema (unknown keys pass unchecked).
  */
 
 /**
@@ -22,7 +22,7 @@
 function validateArgs(schema, args) {
   if (args === undefined || args === null) args = {};
   if (typeof args !== 'object' || Array.isArray(args)) return { ok: false, error: 'arguments must be an object' };
-  for (const key of Object.keys(args)) {
+  for (const key of schema.additionalProperties === true ? [] : Object.keys(args)) {
     if (!Object.prototype.hasOwnProperty.call(schema.properties, key)) {
       return { ok: false, error: `unknown argument "${key}" (allowed: ${Object.keys(schema.properties).join(', ') || 'none'})` };
     }

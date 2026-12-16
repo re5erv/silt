@@ -15,20 +15,11 @@
 
 ---
 
-**SILT** is a free, open-source desktop app that turns any browser AI chat (**DeepSeek, Qwen, Kimi, Google AI**, or any custom web chat) into a local coding agent for a folder on your computer. No API keys, no subscriptions: SILT works directly through the free web chats you are logged into.
+**SILT** turns any free browser AI chat (**DeepSeek, Qwen, Kimi, Google AI**, or any custom web chat) into a modular local platform that can build software, edit Godot 4 games, generate images, and automate workflows right on your computer — **with zero API keys and zero subscriptions.**
 
-It reads the AI's replies, executes commands inside a **sandboxed work folder (`roof/`)**, and types the results back into the chat. Before every burst of changes it saves a **snapshot**, so a broken project is always one rollback away.
+Because SILT connects web chats to a sandboxed local MCP server and a **Preset + Skill plugin system**, an AI can do things it was never designed to do out of the box — for example, **teaching DeepSeek to draw vector SVG and pixel-art XPM images and render them straight to PNG**, or directly editing and running **Godot 4** projects while keeping automatic rollback snapshots as a safety net.
 
-> [!TIP]
-> **Verified by VirusTotal (v2.0.0)**
->
-> All release files are built from open source and verified clean:
-> - **[Installer scan report (SILT-Setup.exe)](https://www.virustotal.com/gui/file/8548f208e25351c36a3a0e3086ed47c43fdb5a8f2bca9af4e7ca7b4630c8fc2b?nocache=1)**
-> - **[Updater scan report (SILT-Update.exe)](https://www.virustotal.com/gui/file/f9bff3267530dc6705fa82b2199118f0cb0677f8b2a84a6004d5666cce8aa362?nocache=1)**
-
-## Why
-
-AI code editors are either paid, require API keys, or make you nervous: the AI will eventually break something, and then you spend an evening restoring files by hand. SILT is the safety harness for that (let the AI try, keep the parachute).
+Most AI coding tools either charge monthly fees, burn through API tokens, or give the model unchecked access to break your files. SILT lets you use the free web AIs you already have, equips them with modular local skills, and wraps every change in automatic snapshots so any mistake is one rollback away.
 
 ## How it works
 
@@ -36,28 +27,37 @@ AI code editors are either paid, require API keys, or make you nervous: the AI w
 flowchart LR
   AI["Browser AI chat<br/>DeepSeek · Qwen · Kimi · Google AI · Custom"] -->|reply text| R["Page reader + Auto-Layout<br/>(sandboxed preload)"]
   R --> P["Parser<br/>JSON repair · DSML fallback"]
-  P -->|"{ tool, arguments }"| M["MCP server<br/>(separate process)"]
-  M --> F[("roof/<br/>the AI's work folder")]
+  P -->|"{ tool, arguments }"| M["MCP server<br/>(Presets & Skills)"]
+  M --> F[("roof/ & plugin contours<br/>sandboxed workspace")]
   M -.->|"snapshot before changes"| S[("snapshots")]
   M -->|results| W["Page writer<br/>(Manual / Autowork)"] --> AI
 ```
 
-1. Open or add any AI chat tab in SILT's sidebar and click **Paste JSON context** to introduce the tool protocol.
-2. SILT waits until the AI finishes writing, reads the reply and extracts commands. Sloppy JSON is repaired automatically (missing quotes, trailing commas, unescaped quotes inside code, forgotten brackets), and native DeepSeek **DSML** tags are supported as a fallback.
-3. Commands run in a separate MCP server locked strictly inside `roof/`.
-4. Results are pasted back into the chat (or sent automatically if **Autowork** is enabled), and the AI continues.
+1. Open any AI chat tab (or add a custom site via **`+`**), pick a **Preset** and toggle the **Skills** you need in the sidebar, then click **Paste JSON context**.
+2. SILT waits for the AI to finish writing, extracts tool calls, and automatically repairs broken JSON (missing quotes, trailing commas, unescaped quotes in code) or parses native DeepSeek **DSML** tags.
+3. Commands run inside an isolated MCP server process — either inside `roof/` or inside a plugin's dedicated contour (`Godot Project Folder`, `Images Folder`, etc.).
+4. Results are pasted back into the chat (or sent automatically with **Autowork**), and the AI continues step by step.
 
 ## What you get
 
-- **A sandbox with a parachute.** All AI files live in `roof/`. Paths outside it, `..`, device names and symlinks are refused. Snapshots are stored outside `roof/`, out of the AI's reach, and a rollback saves the current state first so it can be undone too.
-- **Six tools for the AI:** `read_file`, `write_file`, `list_files`, `run_command`, `snapshot`, `rollback`. `write_file` checks `.js` and `.json` syntax automatically; long files are written in parts with `append`.
-- **Custom tabs & multi-account sessions.** Click **`+`** in the sidebar to add any AI website with its own isolated session partition — you can even open multiple tabs of the same provider signed into different accounts at once.
-- **Self-healing DOM layout (`Auto-Layout`).** SILT automatically detects and repairs input, send, and reply selectors when a chat site updates its UI or when you add a brand-new AI site (plus a manual **`🔧`** re-scan button in the bottom bar).
-- **Native Browser Auth Bridge (`🔑`).** For sites that block Google OAuth inside embedded browsers, click **`🔑`** to sign in through your system Chrome or Edge and automatically transfer cookies and `localStorage` back into SILT.
-- **Styled Security Gate.** `run_command` shows an in-app confirmation modal (`SILT: Security`) before running anything (only safe read-only checks like `node --check` and `npm test` without shell operators pass automatically).
-- **Manual mode & configurable Autowork.** By default, SILT pastes results into the input box so you send them yourself. Enabling **Autowork** automates sending with millisecond-randomized human delays and a 3-step **Speed / Ban risk** slider (`Slow`, `Norm`, `Fast`).
-- **Built-in GitHub Releases Updater & Addons.** Checks for new releases automatically and supports custom extensions in `addons/` without modifying `core/`.
-- **No runtime dependencies.** Plain Node and Electron; hand-written MCP subset (JSON-RPC over stdio); snapshots are plain folder copies.
+- **Modular Preset & Skill Architecture.** Combine one active **Preset** (personality or core mode) with any number of **Skills** (Godot 4 development, image rendering, plugin creation) without bloating the starter prompt — the AI loads skill guides on demand via `plugin_info`.
+- **Sandboxed Workspace with Automatic Rollbacks.** Base file tools (`read_file`, `write_file`, `list_files`, `run_command`, `snapshot`, `rollback`) stay locked inside `roof/`. Paths outside `roof/`, `..`, device names, and symlinks are blocked, and every batch of edits creates a snapshot outside the AI's reach.
+- **Native Sidebar Controls for Plugins.** Plugins can declare input folders (`input`), external executables (`executor`, e.g., `Godot.exe`), multi-option segmented switches (`SVG | XPM`), boolean toggles, and one-click quick actions right in the sidebar.
+- **Custom Tabs & Multi-Account Sessions.** Click **`+`** to add any web AI with its own isolated session partition — run multiple accounts of the same provider side by side.
+- **Self-Healing DOM Layout (`Auto-Layout`) & Browser Auth Bridge (`🔑`).** SILT automatically detects and repairs chat selectors when sites change their UI, and lets you log in via system Chrome/Edge (`🔑`) to transfer cookies and `localStorage` into SILT.
+- **Styled Security Gate (`SILT: Security`).** Shell commands (`run_command`) and sensitive plugin actions (like launching a game via `godot_run`) require explicit one-click confirmation before execution.
+- **Manual Mode & Humanized Autowork.** Paste results manually by default, or enable **Autowork** with randomized human delays and a 3-step **Speed / Ban risk** slider (`Slow`, `Norm`, `Fast`).
+- **Zero Runtime Dependencies.** Pure Node.js and Electron with a custom JSON-RPC MCP implementation and built-in GitHub Releases updater.
+
+## Official Pre-installed Plugins
+
+| Plugin | Kind | What it does |
+| --- | --- | --- |
+| **SILT (Default)** | `preset` | Standard coding agent mode working inside the sandboxed `roof/` folder. |
+| **Jarvis** | `preset` | Polite, composed British AI assistant persona with subtle dry wit. |
+| **Godot 4 Dev** | `skill` | Inspects, edits, validates (`--headless --check-only`), and runs existing **Godot 4.x** projects (`.gd`, `.tscn`, `.tres`, `.gdextension`, `project.godot`) with per-file backups. |
+| **Image Maker** | `skill` | Generates vector **SVG**, pixel-art **XPM**, charts, and ASCII art, and renders them straight to **PNG** using SILT's built-in Chromium engine and `zlib` — no external tools required. |
+| **Plugin Maker** | `skill` | Builds and validates new SILT presets and skills inside `roof/` and installs them directly into `plugins/` via `install_plugin` with live sidebar refresh. |
 
 ### Quick start
 
@@ -102,18 +102,44 @@ core/                 SILT core. The AI never writes here.
   layout/             self-healing DOM probe, selector generator and cache
   quirks/             site-specific DOM workarounds (e.g. Qwen A/B prompts)
   addons/             optional user extension loader (addons/)
+  plugins/            plugin loader, manifest validator, state (.silt/plugins.json), contour isolation, built-in silt preset
   parser/             reply text -> commands (extract, JSON repair, DSML, validate)
-  mcp/                MCP server: protocol, sandbox, tools
+  mcp/                MCP server: protocol, sandbox, base tools, meta tools (plugin_list, plugin_info, tool_list)
   snapshots/          snapshot store and automatic snapshots
   pipeline/           turn execution and ledger of handled replies
   humanizer/          pacer: speed presets, millisecond jitter and hourly cap
   electron/           main process, windows, preloads, CDP auth bridge, updater, UI
-addons/               optional user plugins loaded at startup
+addons/               optional user extensions loaded at startup
+plugins/              official & user plugins: presets and skills (godot-dev, image-maker, jarvis, plugin-maker, etc.)
 build/                icon/banner generator and build resources
 roof/                 the work zone: your project, written by the AI
-.silt/                runtime data: tabs, layout cache, snapshots, logs (git-ignored)
-tests/                automated test suite (npm test)
+.silt/                runtime data: tabs, layout cache, plugin state, snapshots, logs (git-ignored)
+tests/                automated architecture & unit test suite (npm test)
 ```
+
+## Plugins: presets and skills
+
+A plugin is a folder with a `plugin.json`. Built-in plugins live in `core/plugins/builtin/`, yours in `plugins/`. Every plugin has a `kind`:
+
+| Kind | What it is | In the sidebar | Its `prompt.md` |
+| --- | --- | --- | --- |
+| `preset` | a role or working mode (`SILT (Default)`, `Godot 4 Dev`) | at the top, radio button `◉`/`○`, badge `preset`; exactly one is active | goes into the starter prompt at once (`promptMode` append or replace) |
+| `skill` | an optional ability (`Image Maker`, `Plugin Maker`) | below the presets, checkbox `☑`/`☐`; any number can be on | **not** in the starter prompt: only one line `- <id>: <summary>` is; the AI reads the rest with `plugin_info` |
+
+`summary` is one line of at most 140 characters (the first line of `description` if missing). A skill must keep `promptMode: "append"` and `toolsMode: "extend"`.
+
+Three meta tools exist in every mode (also with `toolsMode: "only"`): `plugin_list` (the active preset and skills, one line each), `plugin_info {"id"}` (full `prompt.md`, tools and settings of one active plugin) and `tool_list` (all active tools, numbered and grouped by the plugin they come from; `base` is SILT itself).
+
+```text
+plugins/my-plugin/
+  plugin.json    id (= folder name), name, kind, summary, promptMode, toolsMode, prompt, input, executor, switches, quickActions, ui
+  prompt.md      instructions (see the table above for when they reach the AI)
+  index.js       module.exports = { tools: { name: { description, inputSchema?, requiresApproval?, async handler(args, ctx) } } }
+  lib/           read-only library, copied into roof/ with copy_from_lib (presets in extend mode)
+  data/          read-only reference data for the plugin's own tools
+```
+
+Each active plugin gets its own `ctx = { roofDir, inputDir, executorPath, switches, libDir, dataDir, pluginDir }` with its own folder, executable and switches (shown in the sidebar under the list). Tool names must be unique among the plugins that are active together. `requiresApproval: "what it does"` makes SILT ask the user to click Allow once before each call of a tool that can run code. `toolsMode: "only"` (presets only) leaves just the plugin's own tools plus `snapshot`, `rollback` and the meta tools. Plugin code is trusted code that you install yourself (like `addons/`).
 
 ## Please read: terms and privacy
 
