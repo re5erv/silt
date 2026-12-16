@@ -15,9 +15,11 @@
 
 ---
 
-**SILT** turns any free browser AI chat (**DeepSeek, Qwen, Kimi, Google AI**, or any custom web chat) into a modular local platform that can build software, edit Godot 4 games, generate images, and automate workflows right on your computer — **with zero API keys and zero subscriptions.**
+**SILT** turns any free browser AI chat (**DeepSeek, Qwen, Kimi, Google AI**, or any custom web chat) into a modular local platform that can build software, edit Godot 4 games, generate images, and automate workflows right on your computer **with zero API keys and zero subscriptions.**
 
 Because SILT connects web chats to a sandboxed local MCP server and a **Preset + Skill plugin system**, an AI can do things it was never designed to do out of the box — for example, **teaching DeepSeek to draw vector SVG and pixel-art XPM images and render them straight to PNG**, or directly editing and running **Godot 4** projects while keeping automatic rollback snapshots as a safety net.
+
+## Why
 
 Most AI coding tools either charge monthly fees, burn through API tokens, or give the model unchecked access to break your files. SILT lets you use the free web AIs you already have, equips them with modular local skills, and wraps every change in automatic snapshots so any mistake is one rollback away.
 
