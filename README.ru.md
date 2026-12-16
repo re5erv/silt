@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="README.md">English</a> · <b>MIT License</b> · <b>Windows</b> · <b>Electron</b> · <b>v2.0.0</b>
+  <a href="README.md">English</a> · <b>MIT License</b> · <b>Windows</b> · <b>Electron</b> · <b>v2.5.0</b>
 </p>
 
 ---
