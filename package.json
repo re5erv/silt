@@ -1,6 +1,6 @@
 {
   "name": "silt",
-  "version": "2.0.0",
+  "version": "2.5.0",
   "description": "SILT (Self-Building Program): a free open-source safety harness that lets a browser AI build software in a sandboxed folder, with snapshots and rollback.",
   "author": "Reserv",
   "main": "core/electron/main.js",
@@ -9,6 +9,7 @@
   "scripts": {
     "start": "electron .",
     "test": "node tests/run.js",
+    "prebuild": "electron build/make-banners.js",
     "build": "electron-builder --win"
   },
   "engines": {
@@ -33,6 +34,15 @@
       {
         "from": "build/roof.ico",
         "to": "roof.ico"
+      }
+    ],
+    "extraFiles": [
+      {
+        "from": "plugins",
+        "to": "plugins",
+        "filter": [
+          "**/*"
+        ]
       }
     ],
     "win": {
