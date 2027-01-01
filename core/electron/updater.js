@@ -7,6 +7,7 @@
 const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
+const crypto = require('crypto');
 const { spawn } = require('child_process');
 const electron = require('electron');
 
@@ -23,15 +24,36 @@ function getFetch() {
 }
 
 /**
+ * Strips a leading "v" and any prerelease/build suffix, returns numeric parts.
+ * "v2.7.1-beta.1" -> [2, 7, 1]
+ * @param {string} v
+ * @returns {number[]}
+ */
+function parseVersion(v) {
+  const clean = String(v || '').replace(/^v/i, '').split(/[-+]/)[0];
+  return clean.split('.').map((n) => parseInt(n, 10) || 0);
+}
+
+/**
+ * Returns true if the tag looks like a prerelease (beta/rc/alpha/dev/pre).
+ * @param {string} tag
+ * @returns {boolean}
+ */
+function isPrereleaseTag(tag) {
+  return /-(beta|rc|alpha|dev|pre|canary|nightly)\b/i.test(String(tag || ''));
+}
+
+/**
  * Compares two semver strings (e.g. "2.0.0" vs "2.5.0"). Returns true if remote > local.
+ * A prerelease remote is never considered newer than a stable local.
  * @param {string} localVer
  * @param {string} remoteTag
  * @returns {boolean}
  */
 function isNewerVersion(localVer, remoteTag) {
-  const parse = (v) => String(v || '').replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
-  const a = parse(localVer);
-  const b = parse(remoteTag);
+  if (isPrereleaseTag(remoteTag)) return false;
+  const a = parseVersion(localVer);
+  const b = parseVersion(remoteTag);
   const len = Math.max(a.length, b.length);
   for (let i = 0; i < len; i += 1) {
     const x = a[i] || 0;
@@ -44,17 +66,28 @@ function isNewerVersion(localVer, remoteTag) {
 
 /**
  * Queries GitHub API for the latest release metadata and asset URL.
- * Prefers silt-core.asar.gz for instant updates, falling back to any .exe installer.
- * @returns {Promise<{version: string, url: string, kind: 'asar'|'portable'|'setup', notes: string}|null>}
+ * Skips prereleases. Prefers silt-core.asar.gz for instant updates, falling back to any .exe installer.
+ * @returns {Promise<{version: string, url: string, kind: 'asar'|'portable'|'setup', notes: string, digest: string|null}|null>}
  */
 async function fetchLatestRelease() {
   const doFetch = getFetch();
-  const res = await doFetch(`https://github.com{REPO}/releases/latest`, {
+  const res = await doFetch(`https://api.github.com/repos/${REPO}/releases/latest`, {
     headers: { 'User-Agent': 'SILT-Updater', Accept: 'application/vnd.github+json' },
   });
-  if (!res.ok) throw new Error(`GitHub API HTTP ${res.status}`);
+  if (!res.ok) {
+    let body = '';
+    try {
+      body = await res.text();
+    } catch (err) {
+      body = String(err && err.message || '');
+    }
+    throw new Error(`GitHub API HTTP ${res.status}${body ? `: ${body.slice(0, 200)}` : ''}`);
+  }
   const data = await res.json();
   if (!data || !data.tag_name || !Array.isArray(data.assets)) return null;
+
+  // Guard against prereleases (API flag or tag suffix)
+  if (data.prerelease === true || isPrereleaseTag(data.tag_name)) return null;
 
   const findAsset = (re) => data.assets.find((a) => typeof a.name === 'string' && re.test(a.name) && a.browser_download_url);
   const asar = findAsset(/^silt-core\.asar\.gz$/i);
@@ -70,17 +103,34 @@ async function fetchLatestRelease() {
     url: String(asset.browser_download_url),
     kind,
     notes: String(data.body || '').slice(0, 260),
+    digest: typeof asset.digest === 'string' ? asset.digest : null,
   };
 }
 
 /**
- * Downloads a file from URL to destPath and reports progress (0..100). If ungzip is true, decompresses it.
+ * Verifies a buffer against a GitHub "sha256:<hex>" digest if provided.
+ * @param {Buffer} buf
+ * @param {string|null} digest
+ * @returns {boolean}
+ */
+function verifyDigest(buf, digest) {
+  if (!digest) return true;
+  const m = /^sha256:([0-9a-f]{64})$/i.exec(digest);
+  if (!m) return true; // unknown digest format — don't block
+  const actual = crypto.createHash('sha256').update(buf).digest('hex');
+  return actual.toLowerCase() === m[1].toLowerCase();
+}
+
+/**
+ * Downloads a file from URL to destPath and reports progress (0..100).
+ * If ungzip is true, decompresses it. Digest is verified on the RAW downloaded bytes
+ * (before gunzip), matching the digest GitHub reports for the release asset.
  * @param {string} url
  * @param {string} destPath
- * @param {{ungzip?: boolean, onProgress?: (pct: number) => void}} [opts]
- * @returns {Promise<void>}
+ * @param {{ungzip?: boolean, onProgress?: (pct: number) => void, expectedDigest?: string|null}} [opts]
+ * @returns {Promise<Buffer>}
  */
-async function downloadFile(url, destPath, { ungzip = false, onProgress } = {}) {
+async function downloadFile(url, destPath, { ungzip = false, onProgress, expectedDigest = null } = {}) {
   const doFetch = getFetch();
   const res = await doFetch(url, { headers: { 'User-Agent': 'SILT-Updater' } });
   if (!res.ok) throw new Error(`Download HTTP ${res.status}`);
@@ -103,9 +153,16 @@ async function downloadFile(url, destPath, { ungzip = false, onProgress } = {}) 
   } else {
     buf = Buffer.from(await res.arrayBuffer());
   }
+
+  // Verify digest on raw (compressed) bytes BEFORE decompression
+  if (!verifyDigest(buf, expectedDigest)) {
+    throw new Error('Downloaded file failed sha256 digest verification');
+  }
   if (ungzip) buf = zlib.gunzipSync(buf);
+
   fs.mkdirSync(path.dirname(destPath), { recursive: true });
   fs.writeFileSync(destPath, buf);
+  return buf;
 }
 
 /**
@@ -158,17 +215,21 @@ async function checkForUpdates({ currentVersion, execPath, tmpDir, isPackaged, a
     const targetAsar = path.join(path.dirname(execPath), 'resources', 'app.asar');
 
     if (latest.kind === 'asar' && fs.existsSync(targetAsar)) {
-      const downloadedAsar = path.join(tmpDir, 'app.asar');
-      await downloadFile(latest.url, downloadedAsar, { ungzip: true, onProgress });
+      const downloadedAsar = path.join(tmpDir, 'app.asar.new');
+      await downloadFile(latest.url, downloadedAsar, {
+        ungzip: true,
+        onProgress,
+        expectedDigest: latest.digest,
+      });
       logger.info(`updater: downloaded lightweight core patch ${downloadedAsar}`);
       launchSelfReplace(downloadedAsar, targetAsar, targetExe, tmpDir);
     } else if (latest.kind === 'portable' && targetExe) {
       const downloadedPath = path.join(tmpDir, 'SILT-Update.exe');
-      await downloadFile(latest.url, downloadedPath, { onProgress });
+      await downloadFile(latest.url, downloadedPath, { onProgress, expectedDigest: latest.digest });
       launchSelfReplace(downloadedPath, targetExe, targetExe, tmpDir);
     } else {
       const downloadedPath = path.join(tmpDir, 'SILT-Setup-update.exe');
-      await downloadFile(latest.url, downloadedPath, { onProgress });
+      await downloadFile(latest.url, downloadedPath, { onProgress, expectedDigest: latest.digest });
       const child = spawn(downloadedPath, ['/S'], { detached: true, stdio: 'ignore' });
       child.unref();
     }
@@ -178,4 +239,4 @@ async function checkForUpdates({ currentVersion, execPath, tmpDir, isPackaged, a
   }
 }
 
-module.exports = { checkForUpdates, isNewerVersion };
+module.exports = { checkForUpdates, isNewerVersion, fetchLatestRelease, isPrereleaseTag, parseVersion };

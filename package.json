@@ -1,6 +1,6 @@
 {
   "name": "silt",
-  "version": "2.7.1",
+  "version": "2.7.0",
   "description": "SILT (Self-Building Program): a free open-source safety harness that lets a browser AI build software in a sandboxed folder, with snapshots and rollback.",
   "author": "Reserv",
   "main": "core/electron/main.js",
