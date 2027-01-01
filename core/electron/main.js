@@ -122,6 +122,7 @@ async function start() {
     tabEditorPreload: path.join(__dirname, 'tab-editor-preload.js'),
     tabEditorHtml: path.join(__dirname, 'ui', 'tab-editor.html'),
     onForceHeal: layoutGuard.forceHealView,
+    onAfterPaste: layoutGuard.healAfterSend,
     onSpeedChange: (mode) => pacer.setSpeedMode(mode),
     onViewReady: (ai, wc) => {
       const host = String(ai.url || '').toLowerCase();

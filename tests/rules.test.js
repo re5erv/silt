@@ -85,7 +85,7 @@ test('rules: core has no runtime dependencies', () => {
   assert.strictEqual(pkg.dependencies, undefined);
   for (const f of coreJs) for (const m of fs.readFileSync(f, 'utf8').matchAll(/require\('([^']+)'\)/g)) {
     const name = m[1];
-    assert.ok(name.startsWith('.') || ['fs', 'path', 'os', 'readline', 'child_process', 'crypto', 'electron'].includes(name), `${rel(f)} requires ${name}`);
+    assert.ok(name.startsWith('.') || ['fs', 'path', 'os', 'readline', 'child_process', 'crypto', 'zlib', 'electron'].includes(name), `${rel(f)} requires ${name}`);
   }
 });
 

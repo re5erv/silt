@@ -65,26 +65,34 @@ function createResolver(deps) {
   }
 
   async function doResolve(wc, site, base, opts) {
+    const cached = store.get(site);
+    if (cached && cached.selectors) {
+      const merged = Object.assign({}, base);
+      Object.keys(cached.selectors).forEach((r) => {
+        if (cached.selectors[r] && cached.selectors[r].selector) merged[r] = cached.selectors[r].selector;
+      });
+      const vCached = await verify(wc, merged, opts);
+      if (vCached === null) return result({ selectors: merged, reason: 'page-unreachable' });
+      const brokenCached = brokenRoles(merged, vCached);
+      // Если input жив, не сносим кэш из-за скрытой кнопки send на пустом экране
+      const inputAlive = !vCached.input || vCached.input.ok !== false;
+      if (!brokenCached.length || (inputAlive && brokenCached.every((r) => r === 'send' || r === 'reply'))) {
+        log.info('layout: ' + site + ' uses approved selectors from cache');
+        return result({ ok: true, source: 'cache', selectors: merged });
+      }
+      store.drop(site);
+      log.warn('layout: ' + site + ' cache no longer works, dropped');
+    }
+
     const verdict = await verify(wc, base, opts);
     if (verdict === null) return result({ selectors: base, reason: 'page-unreachable' });
     const broken = brokenRoles(base, verdict);
     if (!broken.length) return result({ ok: true, selectors: base });
 
-    const cached = store.get(site);
-    if (cached) {
-      const trial = Object.assign({}, base);
-      broken.forEach((r) => { if (cached.selectors[r]) trial[r] = cached.selectors[r].selector; });
-      const v2 = await verify(wc, trial, opts);
-      if (v2 && !brokenRoles(trial, v2).length) {
-        log.info('layout: ' + site + ' uses approved selectors from cache');
-        return result({ ok: true, source: 'cache', selectors: trial });
-      }
-      store.drop(site);
-      log.warn('layout: ' + site + ' cache no longer works, dropped');
-    }
     log.warn('layout: ' + site + ' needs user approval to heal: ' + broken.join(', '));
     return result({ selectors: base, needsHeal: true, problems: problemsOf(broken) });
   }
+
 
   async function doHeal(wc, site, base, opts) {
     const verdict = await verify(wc, base, opts);

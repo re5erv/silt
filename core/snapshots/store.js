@@ -1,12 +1,13 @@
 'use strict';
 /**
  * @module snapshots/store
- * Folder snapshots: a plain copy of roof/ under a time-based id, with a small meta file.
- * No archives and no dependencies, so a snapshot can be opened with any file manager.
+ * Folder snapshots: a gzip-compressed copy of roof/ under a time-based id, with a small meta file.
+ * Reads both compressed (gzip) and legacy uncompressed snapshots seamlessly.
  * Symlinks are skipped (and counted), top-level excluded names such as node_modules are never touched.
  */
 const fs = require('fs');
 const path = require('path');
+const zlib = require('zlib');
 
 const ID_PATTERN = /^s\d{17}(-\d+)?$/;
 
@@ -14,10 +15,12 @@ const ID_PATTERN = /^s\d{17}(-\d+)?$/;
  * @typedef {object} SnapshotMeta
  * @property {string} id
  * @property {'manual'|'auto'|'safety'} kind
+ * @property {'gzip'|undefined} [compression]
  * @property {string} label
  * @property {string} createdAt ISO time.
  * @property {number} files
  * @property {number} bytes
+ * @property {number} [compressedBytes]
  * @property {number} skippedSymlinks
  */
 
@@ -39,18 +42,37 @@ function createStore(options) {
   const now = options.now || (() => new Date());
   const excluded = new Set(exclude);
 
-  function copyTree(from, to, stats, budget) {
+  function packTree(from, to, stats, budget) {
     fs.mkdirSync(to, { recursive: true });
     for (const entry of fs.readdirSync(from, { withFileTypes: true })) {
       if (excluded.has(entry.name)) continue;
       const src = path.join(from, entry.name), dst = path.join(to, entry.name);
       if (entry.isSymbolicLink()) { stats.skippedSymlinks++; continue; }
-      if (entry.isDirectory()) { copyTree(src, dst, stats, budget); continue; }
+      if (entry.isDirectory()) { packTree(src, dst, stats, budget); continue; }
       if (!entry.isFile()) continue;
-      const size = fs.statSync(src).size;
-      stats.bytes += size; stats.files++;
-      if (budget && stats.bytes > budget) throw new Error(`the project folder is larger than the snapshot limit of ${budget} bytes`);
-      fs.copyFileSync(src, dst);
+      const raw = fs.readFileSync(src);
+      const gz = zlib.gzipSync(raw, { level: 6 });
+      stats.bytes += raw.length;
+      stats.compressedBytes += gz.length;
+      stats.files++;
+      if (budget && stats.compressedBytes > budget) throw new Error(`the project folder is larger than the snapshot limit of ${budget} bytes`);
+      fs.writeFileSync(dst + '.gz', gz);
+    }
+  }
+
+  function unpackTree(from, to, isGzip) {
+    fs.mkdirSync(to, { recursive: true });
+    for (const entry of fs.readdirSync(from, { withFileTypes: true })) {
+      if (excluded.has(entry.name)) continue;
+      const src = path.join(from, entry.name);
+      if (entry.isSymbolicLink()) continue;
+      if (entry.isDirectory()) { unpackTree(src, path.join(to, entry.name), isGzip); continue; }
+      if (!entry.isFile()) continue;
+      if (isGzip && entry.name.endsWith('.gz')) {
+        fs.writeFileSync(path.join(to, entry.name.slice(0, -3)), zlib.gunzipSync(fs.readFileSync(src)));
+      } else {
+        fs.copyFileSync(src, path.join(to, entry.name));
+      }
     }
   }
 
@@ -67,15 +89,15 @@ function createStore(options) {
   function make(label, kind) {
     fs.mkdirSync(roofDir, { recursive: true });
     const id = uniqueId();
-    const stats = { files: 0, bytes: 0, skippedSymlinks: 0 };
+    const stats = { files: 0, bytes: 0, compressedBytes: 0, skippedSymlinks: 0 };
     try {
-      copyTree(roofDir, filesDir(id), stats, maxBytes);
+      packTree(roofDir, filesDir(id), stats, maxBytes);
     } catch (err) {
       fs.rmSync(path.join(snapshotsDir, id), { recursive: true, force: true });
       throw err;
     }
     /** @type {SnapshotMeta} */
-    const meta = { id, kind, label: String(label || '').slice(0, 200), createdAt: now().toISOString(), ...stats };
+    const meta = { id, kind, compression: 'gzip', label: String(label || '').slice(0, 200), createdAt: now().toISOString(), ...stats };
     fs.writeFileSync(metaFile(id), JSON.stringify(meta, null, 2));
     return meta;
   }
@@ -116,12 +138,12 @@ function createStore(options) {
     if (typeof id !== 'string' || !ID_PATTERN.test(id)) throw new Error(`"${id}" is not a snapshot id`);
     if (!fs.existsSync(metaFile(id))) throw new Error(`snapshot ${id} does not exist`);
     const restored = readMeta(id);
-    const safety = make(`before rollback to ${id}`, 'safety');         // the rollback itself can be undone; no pruning until the copy is done
+    const safety = make(`before rollback to ${id}`, 'safety');
     try {
       clearRoof();
-      copyTree(filesDir(id), roofDir, { files: 0, bytes: 0, skippedSymlinks: 0 }, 0);
+      unpackTree(filesDir(id), roofDir, restored.compression === 'gzip');
     } catch (err) {
-      try { clearRoof(); copyTree(filesDir(safety.id), roofDir, { files: 0, bytes: 0, skippedSymlinks: 0 }, 0); } catch (again) {
+      try { clearRoof(); unpackTree(filesDir(safety.id), roofDir, safety.compression === 'gzip'); } catch (again) {
         throw new Error(`rollback failed (${err.message}) and the automatic recovery failed too (${again.message}); your files are safe in ${path.join(snapshotsDir, safety.id, 'files')}`);
       }
       throw new Error(`rollback failed (${err.message}); the previous state was put back`);

@@ -45,11 +45,12 @@ function textOf(root, exclude) {
 /**
  * Decides when a reply is finished and new. A reply is reported once, after the AI stopped writing and the text
  * stayed unchanged for settleMs. History scrolling without active generation is ignored.
- * @param {{settleMs: number}} options
+ * @param {{settleMs: number, catchCommand?: boolean}} options
  * @returns {{step: (snap: {path: string, count: number, text: string, generating: boolean, scrolling?: boolean}, now: number) => ({path: string, index: number, count: number, text: string}|null)}}
  */
-function createReader({ settleMs }) {
+function createReader({ settleMs, catchCommand = false }) {
   let path = null, baseline = null, lastCount = 0, lastText = '', changedAt = 0, sawWriting = false, reported = false;
+  let tryCatch = catchCommand;
 
   return {
     step(snap, now) {
@@ -58,9 +59,11 @@ function createReader({ settleMs }) {
         lastCount = snap.count;
         lastText = snap.text;
         changedAt = now;
-        sawWriting = snap.generating;
-        reported = !snap.generating;
-        baseline = snap.generating ? null : { count: snap.count, text: snap.text };
+        const hasCmd = tryCatch && /"tool"\s*:|<DSML/i.test(snap.text || '');
+        tryCatch = false;
+        sawWriting = snap.generating || hasCmd;
+        reported = !sawWriting;
+        baseline = sawWriting ? null : { count: snap.count, text: snap.text };
         return null;
       }
       if (snap.generating) {
@@ -91,6 +94,7 @@ function createReader({ settleMs }) {
     },
   };
 }
+
 
 const isSelector = (v) => typeof v === 'string' && v.trim() !== '';
 
@@ -149,19 +153,22 @@ function createEngine(initialAdapter, env) {
     };
   }
 
-
   function watch(report) {
-    let reader = createReader({ settleMs: adapter.settleMs });
+    let reader = createReader({ settleMs: adapter.settleMs, catchCommand: false });
     const timer = env.setInterval(() => {
-      if (readerReset) { reader = createReader({ settleMs: adapter.settleMs }); readerReset = false; }
+      if (readerReset) {
+        reader = createReader({ settleMs: adapter.settleMs, catchCommand: true });
+        readerReset = false;
+      }
       const reply = reader.step(snapshot(), env.now());
       if (reply) report(reply);
     }, adapter.pollMs);
     return () => env.clearInterval(timer);
   }
 
+
   /**
-   * Swaps in healed selectors. The reader restarts, so replies already on the page count as old and are not reported.
+   * Swaps in healed selectors. The reader restarts and reads the latest visible reply if it hasn't been handled yet.
    * @param {object} next
    * @returns {boolean} False when the adapter was refused.
    */
@@ -246,10 +253,12 @@ if (typeof process !== 'undefined' && process.type === 'renderer' && typeof requ
   const { ipcRenderer } = require('electron');
   let engine = null;
   let queued = null;
+
   ipcRenderer.on('silt:update-adapter', (_event, next) => {
     if (engine) engine.setAdapter(next);
     else queued = next;
   });
+
   ipcRenderer.invoke('silt:page-adapter').then((adapter) => {
     if (!adapter) return;
     engine = createEngine(adapter, {
@@ -275,4 +284,3 @@ if (typeof process !== 'undefined' && process.type === 'renderer' && typeof requ
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = { textOf, createReader, createEngine, isAdapter };
 }
-

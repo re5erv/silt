@@ -43,7 +43,7 @@ const STARTER_CONTEXT = [
  * Creates the main window with the sidebar and tab editor.
  * @param {object} deps pluginService (optional) adds the mode switcher; without it the sidebar behaves as before.
  */
-function createWindowManager({ electron, ais, pluginService, onForceHeal, tabStore, runtimeDir, logger, iconPath, sidebarPreload, sidebarHtml, pagePreload, approvalPreload, approvalHtml, tabEditorPreload, tabEditorHtml, onSpeedChange, onViewReady, bridge }) {
+function createWindowManager({ electron, ais, pluginService, onForceHeal, onAfterPaste, tabStore, runtimeDir, logger, iconPath, sidebarPreload, sidebarHtml, pagePreload, approvalPreload, approvalHtml, tabEditorPreload, tabEditorHtml, onSpeedChange, onViewReady, bridge }) {
   const { BaseWindow, WebContentsView, ipcMain, shell } = electron;
   const win = new BaseWindow({ width: 1280, height: 860, title: 'SILT', ...(iconPath ? { icon: iconPath } : {}) });
   if (typeof win.removeMenu === 'function') win.removeMenu();
@@ -231,7 +231,7 @@ function createWindowManager({ electron, ais, pluginService, onForceHeal, tabSto
   }
 
   const setStatus = (text) => { status = String(text).slice(0, 200); sidebar.webContents.send('silt:status', status); };
-    const fromSidebar = (event) => event.sender === sidebar.webContents;
+  const fromSidebar = (event) => event.sender === sidebar.webContents;
   const fromApproval = (event) => approvalView && event.sender === approvalView.webContents;
   const fromEditor = (event) => editorView && event.sender === editorView.webContents;
 
@@ -240,12 +240,12 @@ function createWindowManager({ electron, ais, pluginService, onForceHeal, tabSto
   ipcMain.handle('silt:speed-state', (event) => (fromSidebar(event) ? speedMode : null));
   ipcMain.handle('silt:approval-current', (event) => (fromApproval(event) ? currentCommand : ''));
   ipcMain.handle('silt:tab-editor-current', (event) => (fromEditor(event) ? editorPayload : null));
-  
+
   ipcMain.on('silt:heal-layout', () => {
     if (!activeId || typeof onForceHeal !== 'function') return;
     const ai = getTabs().find((a) => a.id === activeId);
     const view = views.get(activeId);
-   if (ai && view && view.webContents) onForceHeal(ai, view.webContents);
+    if (ai && view && view.webContents) onForceHeal(ai, view.webContents);
   });
 
   ipcMain.on('silt:select', (event, id) => { if (fromSidebar(event) && typeof id === 'string') select(id); });
@@ -292,7 +292,6 @@ function createWindowManager({ electron, ais, pluginService, onForceHeal, tabSto
           view.webContents.loadURL(ai.url).catch((err) => logger.error(`cannot load ${ai.url}`, err));
         }
       } else {
-
         setStatus(`${ai.name}: ${res.error}`);
       }
     } catch (err) {
@@ -300,7 +299,6 @@ function createWindowManager({ electron, ais, pluginService, onForceHeal, tabSto
       setStatus(`${ai.name}: browser login failed`);
     }
   });
-
 
   ipcMain.on('silt:open-tab-editor', (event, req) => {
     if (!fromSidebar(event) || !req) return;
@@ -371,15 +369,24 @@ function createWindowManager({ electron, ais, pluginService, onForceHeal, tabSto
     });
   }
 
-
   ipcMain.on('silt:paste-context', async (event) => {
     if (!fromSidebar(event) || !activeId || typeof bridge.send !== 'function') return;
     let text = starterText();
     const prefix = pluginService && typeof pluginService.getMessagePrefix === 'function' ? pluginService.getMessagePrefix() : '';
     if (prefix) text = text.replace(/\n*Task:[ \t]*$/, `\n\n${prefix}Task: `);
     const res = await bridge.send(activeId, text, { autoSend: false });
-    if (res && res.ok) setStatus(`${activeId}: JSON context pasted`);
-    else setStatus(`${activeId}: paste failed (${(res && res.error) || 'unknown'})`);
+    if (res && res.ok) {
+      setStatus(`${activeId}: JSON context pasted (waiting for AI reply...)`);
+      const ai = getTabs().find((a) => a.id === activeId);
+      const view = views.get(activeId);
+      if (ai && view && view.webContents && typeof onAfterPaste === 'function') {
+        setTimeout(() => {
+          if (!view.webContents.isDestroyed()) onAfterPaste(ai, view.webContents);
+        }, 4500);
+      }
+    } else {
+      setStatus(`${activeId}: paste failed (${(res && res.error) || 'unknown'})`);
+    }
   });
   ipcMain.on('silt:approval-decide', (event, allow) => {
     if (fromApproval(event) && pendingApproval) pendingApproval(allow);

@@ -34,6 +34,7 @@ const GENERIC_BASE = defineAdapter({
   editor: ['textarea', '[contenteditable="true"]'],
   send: ['button[type="submit"]', 'button'],
   replies: '[class*="message"], [class*="markdown"], article',
+  settleMs: 3200,
 });
 
 /**

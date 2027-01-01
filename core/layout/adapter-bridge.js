@@ -94,6 +94,23 @@ function createLayoutGuard({ layout, getBaseAdapter, onStatus, logger }) {
     logger.info(`layout: ${ai.id} healed (${healed.healed.join(', ')})`);
     return true;
   }
+  
+  /**
+   * Re-scans reply/send selectors once a chat actually has messages (called after first paste/send).
+   * @param {object} ai
+   * @param {object} wc
+   */
+  async function healAfterSend(ai, wc) {
+    const rawAdapter = getBaseAdapter(ai.id);
+    if (!rawAdapter || !wc || (typeof wc.isDestroyed === 'function' && wc.isDestroyed())) return;
+    if (['deepseek', 'qwen', 'kimi'].includes(rawAdapter.id)) return;
+    const liveUrl = typeof wc.getURL === 'function' && wc.getURL().startsWith('http') ? wc.getURL() : ai.url;
+    const site = new URL(liveUrl).hostname;
+    const current = getAdapter(ai.id);
+    const fullBase = adapterToBase(current);
+    const healed = await layout.heal(wc, site, fullBase, { userSample: USER_SAMPLE, force: ['reply'] });
+    applyHealed(ai, wc, rawAdapter, healed);
+  }
 
   async function checkView(ai, wc) {
     const rawAdapter = getBaseAdapter(ai.id);
@@ -138,7 +155,8 @@ function createLayoutGuard({ layout, getBaseAdapter, onStatus, logger }) {
     }
   }
 
-  return { getAdapter, checkView, forceHealView };
+  return { getAdapter, checkView, forceHealView, healAfterSend };
+
 }
 
 module.exports = { adapterToBase, applySelectors, createLayoutGuard };

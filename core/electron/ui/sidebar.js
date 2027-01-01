@@ -1,9 +1,9 @@
 'use strict';
 /**
  * @module electron/ui/sidebar
- * Page script of the sidebar: builds the scrollable list of AI tabs with edit buttons,
- * the bottom "+" button, the plugin list (presets with a radio on top, skills with checkboxes below) with the controls of every
- * active plugin (input folder, executable, switches, quick actions), context paste, Autowork switch and speed slider.
+ * Page script of the sidebar: builds the scrollable list of AI tabs with vector edit icons,
+ * the plugin list (presets with a radio on top, skills with checkboxes below), context paste,
+ * Autowork switch, speed slider and the top-right activity spinner / circular update progress bar.
  */
 (async () => {
   const list = document.getElementById('ais');
@@ -17,6 +17,11 @@
   if (authBtn) authBtn.addEventListener('click', () => window.silt.browserLogin());
   const healBtn = document.getElementById('nav-heal');
   if (healBtn) healBtn.addEventListener('click', () => window.silt.healLayout());
+
+  const SVG_NS = 'http://w3.org';
+  const editTpl = document.getElementById('edit-icon-tpl');
+  const editSvg = () => editTpl.content.cloneNode(true);
+
 
   const rows = new Map();
   let activeTabId = null;
@@ -43,7 +48,7 @@
       editBtn.type = 'button';
       editBtn.className = 'ai-edit';
       editBtn.title = 'Edit tab';
-      editBtn.textContent = '\u270E';
+      editBtn.appendChild(editSvg());
       editBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         window.silt.openEditTab(ai.id);
@@ -67,10 +72,86 @@
     addBtn.addEventListener('click', () => window.silt.openCreateTab());
   }
 
+  /* Activity ring (spinner + circular update progress) & status console */
+  const ring = document.getElementById('activity-ring');
+  const ringFill = document.getElementById('ring-fill');
+  const ringLabel = document.getElementById('ring-label');
+  const statusPill = document.querySelector('.status-pill');
   const status = document.getElementById('status');
-  status.textContent = state.status || '';
-  window.silt.onStatus((text) => { status.textContent = text; });
+  const CIRCUMFERENCE = 2 * Math.PI * 9;
+  const IDLE_FRAMES = ['console: .\u00A0\u00A0', 'console: \u00A0.\u00A0', 'console: \u00A0\u00A0.'];
+  let idleFrame = 0;
+  let idleTimer = null;
+  let updatePercent = null;
+  let busyTimer = null;
 
+  const stopIdleAnim = () => {
+    if (idleTimer) { clearInterval(idleTimer); idleTimer = null; }
+  };
+
+  const startIdleAnim = () => {
+    stopIdleAnim();
+    status.textContent = IDLE_FRAMES[idleFrame];
+    idleTimer = setInterval(() => {
+      idleFrame = (idleFrame + 1) % IDLE_FRAMES.length;
+      status.textContent = IDLE_FRAMES[idleFrame];
+    }, 650);
+  };
+
+  const setRingBusy = (busy, title) => {
+    if (!ring || updatePercent !== null) return;
+    ring.dataset.state = busy ? 'busy' : 'idle';
+    ring.title = title || (busy ? 'Working...' : 'Idle');
+    if (ringLabel) ringLabel.textContent = '';
+    if (ringFill) ringFill.style.strokeDashoffset = busy ? '38' : String(CIRCUMFERENCE);
+  };
+
+  const setRingProgress = (pct) => {
+    if (!ring || !ringFill) return;
+    if (pct === null || pct === undefined || pct < 0 || pct >= 100) {
+      updatePercent = null;
+      setRingBusy(false);
+      return;
+    }
+    updatePercent = Math.round(pct);
+    ring.dataset.state = 'progress';
+    ring.title = `Downloading update: ${updatePercent}%`;
+    const offset = CIRCUMFERENCE * (1 - updatePercent / 100);
+    ringFill.style.strokeDashoffset = offset.toFixed(2);
+    if (ringLabel) ringLabel.textContent = String(updatePercent);
+  };
+
+  const applyStatus = (raw) => {
+    const text = String(raw || '').trim();
+    if (busyTimer) { clearTimeout(busyTimer); busyTimer = null; }
+    if (!text) {
+      if (statusPill) statusPill.dataset.tone = 'idle';
+      setRingBusy(false);
+      startIdleAnim();
+      return;
+    }
+    stopIdleAnim();
+    status.textContent = text;
+    const low = text.toLowerCase();
+    const isErr = /fail|error|cannot|unreadable|refused|blocked|stopped/.test(low);
+    const isBusy = /waiting|running|reading|downloading|healing|logging in|checking|pasted/.test(low);
+    if (statusPill) {
+      statusPill.dataset.tone = isErr ? 'err' : isBusy ? 'busy' : 'ok';
+    }
+    setRingBusy(isBusy, text);
+    if (isBusy) {
+      busyTimer = setTimeout(() => setRingBusy(false), 12000);
+    }
+  };
+
+  applyStatus(state.status || '');
+  window.silt.onStatus(applyStatus);
+  if (typeof window.silt.onUpdateProgress === 'function') {
+    window.silt.onUpdateProgress(setRingProgress);
+  }
+
+
+  /* Plugins */
   const section = document.getElementById('plugin-section');
   const pluginList = document.getElementById('plugin-list');
   const panelsBox = document.getElementById('plugin-panels');
@@ -166,7 +247,7 @@
 
   const renderPlugins = (view) => {
     if (!section || !view) return;
-    section.hidden = view.plugins.length < 2 && view.panels.length === 0;        // with only the default preset the sidebar looks as it always did
+    section.hidden = view.plugins.length < 2 && view.panels.length === 0;
     clear(pluginList);
     let skillsStarted = false;
     for (const p of view.plugins) {
@@ -184,7 +265,6 @@
 
   const pasteBtn = document.getElementById('paste-context');
   if (pasteBtn) pasteBtn.addEventListener('click', () => window.silt.pasteContext());
-
   const autowork = document.getElementById('autowork');
   if (autowork) {
     autowork.checked = Boolean(await window.silt.getAutoSend());
@@ -193,10 +273,14 @@
   }
 
   const slider = document.getElementById('speed-slider');
+  const speedBadge = document.getElementById('speed-badge');
   const modeSpans = document.querySelectorAll('.slider-grid span[data-mode]');
+  const MODE_LABELS = ['Slow · Low risk', 'Norm · Med risk', 'Fast · High risk'];
+
   const applyMode = (raw) => {
     const idx = Math.max(0, Math.min(2, Number(raw) || 0));
     if (slider) slider.value = String(idx);
+    if (speedBadge) speedBadge.textContent = MODE_LABELS[idx];
     for (const span of modeSpans) {
       span.classList.toggle('active', Number(span.dataset.mode) === idx);
     }
@@ -211,3 +295,4 @@
     window.silt.onSpeedMode(applyMode);
   }
 })();
+
