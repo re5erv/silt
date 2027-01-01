@@ -1,11 +1,12 @@
 'use strict';
 /**
  * @module electron/updater
- * Checks GitHub Releases for a newer version of SILT using Electron's Chromium network stack,
- * downloads SILT-Update.exe, and swaps the running executable cleanly via a detached helper script on Windows.
+ * Checks GitHub Releases for a newer version of SILT, prefers the lightweight silt-core.asar.gz patch
+ * (~120 KB, swaps resources/app.asar in 2 seconds), and falls back to the full Windows installer.
  */
 const fs = require('fs');
 const path = require('path');
+const zlib = require('zlib');
 const { spawn } = require('child_process');
 const electron = require('electron');
 
@@ -42,73 +43,87 @@ function isNewerVersion(localVer, remoteTag) {
 }
 
 /**
- * Queries GitHub API for the latest release metadata and binary asset URL.
- * Prefers SILT-Update.exe for instant binary replacement, falling back to any .exe installer.
- * @returns {Promise<{version: string, url: string, isPortable: boolean, notes: string}|null>}
+ * Queries GitHub API for the latest release metadata and asset URL.
+ * Prefers silt-core.asar.gz for instant updates, falling back to any .exe installer.
+ * @returns {Promise<{version: string, url: string, kind: 'asar'|'portable'|'setup', notes: string}|null>}
  */
 async function fetchLatestRelease() {
   const doFetch = getFetch();
-
-  const res = await doFetch(`https://api.github.com/repos/re5erv/silt/releases/latest`, {
-    headers: { 
-      'User-Agent': 'SILT-Updater', 
-      Accept: 'application/vnd.github+json' 
-    },
+  const res = await doFetch(`https://github.com{REPO}/releases/latest`, {
+    headers: { 'User-Agent': 'SILT-Updater', Accept: 'application/vnd.github+json' },
   });
   if (!res.ok) throw new Error(`GitHub API HTTP ${res.status}`);
   const data = await res.json();
   if (!data || !data.tag_name || !Array.isArray(data.assets)) return null;
-  
- 
-  const portable = data.assets.find((a) => 
-    typeof a.name === 'string' && /update.*\.exe$/i.test(a.name)
-  );
 
-  const setup = data.assets.find((a) => 
-    typeof a.name === 'string' && /\.exe$/i.test(a.name)
-  );
-  const asset = portable || setup;
-  if (!asset || !asset.browser_download_url) return null;
-  
+  const findAsset = (re) => data.assets.find((a) => typeof a.name === 'string' && re.test(a.name) && a.browser_download_url);
+  const asar = findAsset(/^silt-core\.asar\.gz$/i);
+  const portable = findAsset(/update.*\.exe$/i);
+  const setup = findAsset(/\.exe$/i);
+
+  const asset = asar || portable || setup;
+  if (!asset) return null;
+  const kind = asar ? 'asar' : portable ? 'portable' : 'setup';
+
   return {
     version: String(data.tag_name),
     url: String(asset.browser_download_url),
-    isPortable: Boolean(portable),
+    kind,
     notes: String(data.body || '').slice(0, 260),
   };
 }
 
 /**
- * Downloads a file from URL to destPath following GitHub CDN redirects.
+ * Downloads a file from URL to destPath and reports progress (0..100). If ungzip is true, decompresses it.
  * @param {string} url
  * @param {string} destPath
+ * @param {{ungzip?: boolean, onProgress?: (pct: number) => void}} [opts]
  * @returns {Promise<void>}
  */
-async function downloadFile(url, destPath) {
+async function downloadFile(url, destPath, { ungzip = false, onProgress } = {}) {
   const doFetch = getFetch();
   const res = await doFetch(url, { headers: { 'User-Agent': 'SILT-Updater' } });
   if (!res.ok) throw new Error(`Download HTTP ${res.status}`);
-  const buf = Buffer.from(await res.arrayBuffer());
+  const total = Number(res.headers && typeof res.headers.get === 'function' ? res.headers.get('content-length') : 0) || 0;
+  let buf;
+  if (res.body && typeof res.body.getReader === 'function' && total > 0 && typeof onProgress === 'function') {
+    const reader = res.body.getReader();
+    const chunks = [];
+    let received = 0;
+    onProgress(0);
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(Buffer.from(value));
+      received += value.length;
+      onProgress(Math.min(99, Math.round((received / total) * 100)));
+    }
+    buf = Buffer.concat(chunks);
+    onProgress(100);
+  } else {
+    buf = Buffer.from(await res.arrayBuffer());
+  }
+  if (ungzip) buf = zlib.gunzipSync(buf);
   fs.mkdirSync(path.dirname(destPath), { recursive: true });
   fs.writeFileSync(destPath, buf);
 }
 
 /**
- * Spawns a detached Windows batch helper that waits for the current process to exit,
- * overwrites targetExe with newExe, relaunches it, and cleans itself up.
- * @param {string} newExe
- * @param {string} targetExe
+ * Spawns a detached Windows batch helper that waits for SILT to exit, swaps targetFile with newFile, and relaunches relaunchExe.
+ * @param {string} newFile
+ * @param {string} targetFile
+ * @param {string} relaunchExe
  * @param {string} tmpDir
  */
-function launchSelfReplace(newExe, targetExe, tmpDir) {
+function launchSelfReplace(newFile, targetFile, relaunchExe, tmpDir) {
   const batPath = path.join(tmpDir, 'apply-update.bat');
   const script = [
     '@echo off',
     ':loop',
     'timeout /t 1 /nobreak >nul',
-    `move /y "${newExe}" "${targetExe}" >nul 2>&1`,
+    `move /y "${newFile}" "${targetFile}" >nul 2>&1`,
     'if errorlevel 1 goto loop',
-    `start "" "${targetExe}"`,
+    `start "" "${relaunchExe}"`,
     'del "%~f0"',
   ].join('\r\n');
   fs.writeFileSync(batPath, script, 'utf8');
@@ -118,14 +133,14 @@ function launchSelfReplace(newExe, targetExe, tmpDir) {
 
 /**
  * Runs the update check, prompts the user, downloads the update, and replaces/installs it.
- * @param {{currentVersion: string, execPath: string, tmpDir: string, isPackaged: boolean, askConfirm: (msg: string) => Promise<boolean>, onStatus?: (text: string) => void, onBeforeInstall?: () => void, logger: import('../logger').Logger}} opts
+ * @param {{currentVersion: string, execPath: string, tmpDir: string, isPackaged: boolean, askConfirm: (msg: string) => Promise<boolean>, onStatus?: (text: string) => void, onProgress?: (pct: number) => void, onBeforeInstall?: () => void, logger: import('../logger').Logger}} opts
  */
-async function checkForUpdates({ currentVersion, execPath, tmpDir, isPackaged, askConfirm, onStatus, onBeforeInstall, logger }) {
+async function checkForUpdates({ currentVersion, execPath, tmpDir, isPackaged, askConfirm, onStatus, onProgress, onBeforeInstall, logger }) {
   if (!isPackaged) return;
   try {
     const latest = await fetchLatestRelease();
     if (!latest || !isNewerVersion(currentVersion, latest.version)) return;
-    logger.info(`updater: new version found (${latest.version}, current ${currentVersion})`);
+    logger.info(`updater: new version found (${latest.version}, current ${currentVersion}, kind ${latest.kind})`);
     if (typeof onStatus === 'function') onStatus(`Update available: ${latest.version}`);
 
     const prompt = [
@@ -139,15 +154,21 @@ async function checkForUpdates({ currentVersion, execPath, tmpDir, isPackaged, a
     if (!allow) return;
 
     if (typeof onStatus === 'function') onStatus(`Downloading ${latest.version}...`);
-    const fileName = latest.isPortable ? 'SILT-Update.exe' : 'SILT-Setup-update.exe';
-    const downloadedPath = path.join(tmpDir, fileName);
-    await downloadFile(latest.url, downloadedPath);
-    logger.info(`updater: downloaded ${downloadedPath}`);
-
     const targetExe = process.env.PORTABLE_EXECUTABLE_FILE || execPath;
-    if (latest.isPortable && targetExe) {
-      launchSelfReplace(downloadedPath, targetExe, tmpDir);
+    const targetAsar = path.join(path.dirname(execPath), 'resources', 'app.asar');
+
+    if (latest.kind === 'asar' && fs.existsSync(targetAsar)) {
+      const downloadedAsar = path.join(tmpDir, 'app.asar');
+      await downloadFile(latest.url, downloadedAsar, { ungzip: true, onProgress });
+      logger.info(`updater: downloaded lightweight core patch ${downloadedAsar}`);
+      launchSelfReplace(downloadedAsar, targetAsar, targetExe, tmpDir);
+    } else if (latest.kind === 'portable' && targetExe) {
+      const downloadedPath = path.join(tmpDir, 'SILT-Update.exe');
+      await downloadFile(latest.url, downloadedPath, { onProgress });
+      launchSelfReplace(downloadedPath, targetExe, targetExe, tmpDir);
     } else {
+      const downloadedPath = path.join(tmpDir, 'SILT-Setup-update.exe');
+      await downloadFile(latest.url, downloadedPath, { onProgress });
       const child = spawn(downloadedPath, ['/S'], { detached: true, stdio: 'ignore' });
       child.unref();
     }
